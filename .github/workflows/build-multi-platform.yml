@@ -145,7 +145,7 @@ jobs:
         id: tag
         run: echo "name=v$(grep '^app.version=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: '!*tests*'
           merge-multiple: true

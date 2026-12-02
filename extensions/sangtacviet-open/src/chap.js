@@ -26,7 +26,7 @@ function pathOf(u) {
     return p.replace(/\/+$/, "") + "/";
 }
 
-function pickWorkingHost(rel) {
+function pickWorkingHost() {
     var mirrors = getMirrors();
     for (var i = 0; i < mirrors.length; i++) {
         var r = fetch(mirrors[i] + "/");
@@ -54,39 +54,109 @@ function sleepMs(ms) {
     } catch (e) {}
 }
 
+function extractChapter(doc) {
+    if (!doc) return null;
+    var el = doc.select("[id^='cld-']").first();
+    var isCld = !!el;
+    if (!el) el = doc.select("#maincontent").first();
+    if (!el) return null;
+    el.select("script, style, ins, .ads, .spinner-border").remove();
+    var txt = el.text().trim();
+    if (
+        txt.length > 80 &&
+        txt.indexOf("Nhấp vào để tải") === -1 &&
+        txt.indexOf("Đang tải nội dung") === -1
+    ) {
+        var html = el.html();
+        html = html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "");
+        return { html: html, isCld: isCld };
+    }
+    return null;
+}
+
+function inspectPageState(browser) {
+    try {
+        var raw = browser.callJs(
+            "() => { var cap = document.querySelector('#captcha, iframe[src*=\"recaptcha\"], .g-recaptcha'); var hasCap = !!(cap && (cap.offsetParent !== null || (cap.innerText || '').trim().length > 0)); var code = ''; var err = ''; if (window.chapterfetcher && chapterfetcher.readyState === 4 && chapterfetcher.responseText) { try { var j = JSON.parse(chapterfetcher.responseText); code = j.code != null ? String(j.code) : ''; err = String(j.err || j.info || ''); } catch(e) {} } return JSON.stringify({captcha: hasCap, code: code, err: err}); }",
+            3000
+        );
+        if (raw && typeof raw === "string") return JSON.parse(raw);
+    } catch (e) {}
+    return { captcha: false, code: "", err: "" };
+}
+
 function execute(url) {
     var rel = pathOf(url);
-    var host = pickWorkingHost(rel);
+    var host = pickWorkingHost();
     var target = host + rel;
     var browser;
     try {
         browser = Engine.newBrowser();
     } catch (e) {
-        return Response.error("Sáng Tác Việt cần trình duyệt (Chrome/Edge) trên PC để tải chương: " + e);
+        return Response.error("Sáng Tác Việt cần trình duyệt (Chrome/Edge trên PC hoặc WebView trên iOS) để tải chương: " + e);
     }
     if (!browser) {
-        return Response.error("Không khởi tạo được trình duyệt cho Sáng Tác Việt (chưa hỗ trợ trên iOS).");
+        return Response.error("Không khởi tạo được trình duyệt cho Sáng Tác Việt.");
     }
     try {
         var initialDoc = browser.launch(target, 25000);
         if (!initialDoc) {
-            return Response.error("Không mở được trình duyệt cho Sáng Tác Việt. Hãy cài Chrome hoặc Edge trên máy tính.");
+            var reason = "";
+            try { if (typeof browser.lastError === "function") reason = browser.lastError() || ""; } catch (e) {}
+            return Response.error("Không mở được trình duyệt cho Sáng Tác Việt" + (reason ? " (" + reason + ")" : ". Hãy cài Chrome hoặc Edge trên máy tính."));
         }
-        // Poll ngoài ngữ cảnh trang (tránh lỗi "Execution context was destroyed" khi STV tự reload để set cookie)
-        for (var attempt = 1; attempt <= 15; attempt++) {
+        // Kiểm tra ngay (trường hợp WebView iOS đã chờ xong sẵn)
+        var immediate = extractChapter(initialDoc);
+        if (immediate) return Response.success(immediate.html);
+
+        var switchedVisible = false;
+        for (var attempt = 1; attempt <= 16; attempt++) {
             sleepMs(800);
             var doc = browser.html();
-            if (!doc) continue;
-            var el = doc.select("[id^='cld-']").first();
-            if (!el) el = doc.select("#maincontent").first();
-            if (!el) continue;
-            el.select("script, style, ins, .ads, .spinner-border").remove();
-            var txt = el.text().trim();
-            if (txt.length > 100 && txt.indexOf("Nhấp vào để tải") === -1 && txt.indexOf("Đang tải nội dung") === -1) {
-                return Response.success(el.html());
+            var extracted = extractChapter(doc);
+            if (extracted) {
+                if (extracted.isCld) {
+                    // Đợi nhẹ applyNodeList() hoàn tất điền từ Hán-Việt
+                    sleepMs(350);
+                    var settled = extractChapter(browser.html());
+                    return Response.success(settled ? settled.html : extracted.html);
+                }
+                return Response.success(extracted.html);
             }
-            if (attempt === 5 && txt.indexOf("Nhấp vào để tải") >= 0) {
-                try { browser.callJs("() => { if (typeof gotox === 'function') gotox(); }", 3000); } catch (e) {}
+
+            var st = inspectPageState(browser);
+            if (st.code === "12" || st.code === "13") {
+                return Response.error("Sáng Tác Việt yêu cầu đăng nhập tài khoản để đọc chương này" + (st.err ? ": " + st.err : "."));
+            }
+            if (st.code && st.code !== "0" && st.code !== "7" && st.code !== "21") {
+                return Response.error("Sáng Tác Việt báo lỗi: " + (st.err || ("mã " + st.code)));
+            }
+            if ((st.captcha || st.code === "21") && !switchedVisible) {
+                switchedVisible = true;
+                if (typeof browser.launchVisible === "function") {
+                    var visDoc = browser.launchVisible(target, 120000);
+                    if (visDoc) {
+                        // Chờ người dùng hoàn tất xác thực trực tiếp trong cửa sổ trình duyệt (tối đa 120s)
+                        for (var w = 0; w < 120; w++) {
+                            sleepMs(1000);
+                            try { if (typeof browser.isClosed === "function" && browser.isClosed()) break; } catch (e) {}
+                            var vext = extractChapter(browser.html());
+                            if (vext) {
+                                sleepMs(350);
+                                var vsettled = extractChapter(browser.html());
+                                return Response.success(vsettled ? vsettled.html : vext.html);
+                            }
+                        }
+                        return Response.error("Sáng Tác Việt yêu cầu xác thực CAPTCHA nhưng chưa hoàn tất. Hãy mở lại chương và tích vào ô xác thực trên cửa sổ trình duyệt.");
+                    }
+                }
+                return Response.error("Sáng Tác Việt yêu cầu xác thực người dùng (CAPTCHA) tại " + host + ". Hãy mở lại trên máy tính có trình duyệt Chrome/Edge để xác thực.");
+            }
+            if (attempt === 5 && doc) {
+                var mc = doc.select("#maincontent").first();
+                if (mc && mc.text().indexOf("Nhấp vào để tải") >= 0) {
+                    try { browser.callJs("() => { if (typeof gotox === 'function') gotox(); }", 3000); } catch (e) {}
+                }
             }
         }
         return Response.error("Hết thời gian chờ nội dung chương trên Sáng Tác Việt (" + host + ").");

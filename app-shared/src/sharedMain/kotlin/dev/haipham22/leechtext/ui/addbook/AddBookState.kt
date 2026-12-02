@@ -150,17 +150,19 @@ class AddBookState(
                     pluginManager.get(p.url ?: "")
                         ?: throw UiException(UiText.Res(Res.string.err_plugin_no_match, listOf(p.url ?: ""), UiText.Tone.ERROR))
                 // TextLoader.load (network + Rhino) + Optimize — blocking IO
-                previewText =
+                val (loadedText, loaderError) =
                     withContext(IoDispatcher) {
-                        val text =
-                            dev.haipham22.leechtext.plugin.js.loader.TextLoader
-                                .with(plugin, log)
-                                .load(chapter.url)
-                        (
-                            dev.haipham22.leechtext.util.SyntaxUtils
-                                .optimize(text) ?: text ?: ""
-                            ).ifEmpty { "Chương trống hoặc không tải được" } // ponytail: luồng nội dung động, chưa UiText hóa
+                        val loader = dev.haipham22.leechtext.plugin.js.loader.TextLoader.with(plugin, log)
+                        val text = loader.load(chapter.url)
+                        val optimized = dev.haipham22.leechtext.util.SyntaxUtils.optimize(text) ?: text ?: ""
+                        optimized to loader.lastError
                     }
+                if (loadedText.isBlank() && !loaderError.isNullOrBlank()) {
+                    previewText = ""
+                    previewError = UiText.Raw(loaderError, UiText.Tone.ERROR)
+                } else {
+                    previewText = loadedText.ifEmpty { "Chương trống hoặc không tải được" }
+                }
             } catch (e: Exception) {
                 previewError = uiTextOf(e) // hiện trong PreviewChapterReader (đã localize)
             } finally {

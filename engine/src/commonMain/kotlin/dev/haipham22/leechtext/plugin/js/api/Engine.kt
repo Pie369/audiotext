@@ -7,6 +7,15 @@ package dev.haipham22.leechtext.plugin.js.api
  */
 @Suppress("UtilityClassWithPublicConstructor") // vBook binding bind INSTANCE (JsApiSetup)
 class Engine {
+    /** Instance methods cho Rhino binding (JsApiSetup bind Engine() instance). */
+    fun newBrowser(): Any = newBrowserPlatform()
+
+    @Suppress("UnusedParameter") // vBook API compat — Browser singleton không cần context/scope
+    fun newBrowser(
+        context: Any?,
+        scope: Any?,
+    ): Any = newBrowser()
+
     companion object {
         /** Tạo Browser instance; platform không hỗ trợ throw UnsupportedOperationException. */
         fun newBrowser(): Any = newBrowserPlatform()

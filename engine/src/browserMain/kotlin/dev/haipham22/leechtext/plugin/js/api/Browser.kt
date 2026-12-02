@@ -26,6 +26,8 @@ class Browser private constructor(
     private val blockedUrls = mutableListOf<String>()
     private val interceptedUrls = mutableListOf<String>()
     private var userAgent: String? = null
+    private var headlessMode: Boolean = true
+    private var lastLaunchError: String? = null
 
     companion object {
         /** Playwright instance dùng chung — đắt (tải browser lần đầu). */
@@ -33,9 +35,9 @@ class Browser private constructor(
         private var sharedPlaywright: com.microsoft.playwright.Playwright? = null
 
         private fun detectSystemBrowserChannel(): String? {
-            val isWindows = System.getProperty("os.name").orEmpty().lowercase().contains("win")
+            val os = System.getProperty("os.name").orEmpty().lowercase()
             if (java.io.File("/Applications/Google Chrome.app").exists()) return "chrome"
-            if (isWindows) {
+            if (os.contains("win")) {
                 val localAppData = System.getenv("LOCALAPPDATA").orEmpty()
                 val chromeCandidates =
                     listOfNotNull(
@@ -52,7 +54,23 @@ class Browser private constructor(
                     )
                 if (edgeCandidates.any { java.io.File(it).exists() }) return "msedge"
             }
+            if (os.contains("linux")) {
+                if (java.io.File("/usr/bin/google-chrome").exists() ||
+                    java.io.File("/usr/bin/google-chrome-stable").exists()
+                ) {
+                    return "chrome"
+                }
+            }
             return null
+        }
+
+        private fun hasGraphicalDisplay(): Boolean {
+            val os = System.getProperty("os.name").orEmpty().lowercase()
+            if (os.contains("linux")) {
+                val hasEnv = !System.getenv("DISPLAY").isNullOrBlank() || !System.getenv("WAYLAND_DISPLAY").isNullOrBlank()
+                if (!hasEnv) return false
+            }
+            return runCatching { !java.awt.GraphicsEnvironment.isHeadless() }.getOrDefault(os.contains("win") || os.contains("mac"))
         }
 
         private fun playwright(log: EngineLogger): com.microsoft.playwright.Playwright {
@@ -150,7 +168,7 @@ class Browser private constructor(
                     val launchOpts =
                         com.microsoft.playwright.BrowserType
                             .LaunchOptions()
-                            .setHeadless(true)
+                            .setHeadless(headlessMode)
                             .setArgs(baseArgs)
                     if (ch != null) launchOpts.setChannel(ch)
                     browserInstance = pw.chromium().launch(launchOpts)
@@ -185,7 +203,7 @@ class Browser private constructor(
                 }
             }
             page = context!!.newPage()
-            log.add("[Browser] Page ready (Chrome headful)")
+            log.add("[Browser] Page ready (${if (headlessMode) "Chrome headless" else "Chrome visible"})")
         }
         return page!!
     }
@@ -196,6 +214,7 @@ class Browser private constructor(
         url: String,
         timeout: Int = 10_000,
     ): Any? {
+        lastLaunchError = null
         try {
             val p = ensurePage()
             p.navigate(
@@ -207,13 +226,41 @@ class Browser private constructor(
             )
             log.add("[Browser] Launched: $url")
             waitForChallengeClear(timeout.toLong())
-            // Di chuột thật (isTrusted=true) để kích hoạt script nạp nội dung trên các web chống bot (như Sáng Tác Việt)
+            // Di chuột thật (isTrusted=true) để kích hoạt script nạp nội dung trên các web yêu cầu tương tác (như Sáng Tác Việt)
             runCatching { p.mouse().move(240.0, 260.0) }
             return html(timeout)
         } catch (e: Exception) {
+            lastLaunchError = e.message ?: e::class.simpleName
             log.add("[Browser] Launch failed: ${e.message}")
             return null
         }
+    }
+
+    /**
+     * Mở cửa sổ trình duyệt hiển thị trực tiếp để người dùng tự xác thực (CAPTCHA/đăng nhập)
+     * khi trang web yêu cầu, sau đó lưu cookie phiên để các chương sau chạy nền mượt mà.
+     */
+    @JvmOverloads
+    fun launchVisible(
+        url: String,
+        timeout: Int = 120_000,
+    ): Any? {
+        if (!hasGraphicalDisplay()) {
+            lastLaunchError = "Môi trường không có màn hình đồ họa để mở trình duyệt xác thực."
+            log.add("[Browser] launchVisible skipped: no graphical display")
+            return null
+        }
+        close()
+        headlessMode = false
+        return launch(url, timeout)
+    }
+
+    fun lastError(): String? = lastLaunchError
+
+    fun isClosed(): Boolean = try {
+        page?.isClosed() ?: true
+    } catch (_: Exception) {
+        true
     }
 
     /**

@@ -31,12 +31,18 @@ class TextLoader private constructor(
 
     override fun getLoaderType(): LoaderType = LoaderType.TEXT
 
+    /** Lưu thông báo lỗi từ Response.error(...) của plugin để UI hiển thị trực tiếp cho người dùng. */
+    var lastError: String? = null
+        private set
+
     override fun processResult(
         result: Any?,
         url: String?,
     ): String? {
+        lastError = null
         if (!Response.isSuccess(result)) {
             val errorMsg = Response.getErrorMessage(result)
+            lastError = errorMsg
             log.add("[TextLoader] Error response: $errorMsg")
             return ""
         }

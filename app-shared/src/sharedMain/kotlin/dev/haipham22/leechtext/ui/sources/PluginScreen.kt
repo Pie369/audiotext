@@ -349,6 +349,13 @@ private fun PluginSearchSection(
                         style = MaterialTheme.typography.labelSmall,
                     )
                 },
+                trailingIcon = {
+                    if (state.search.isNotEmpty()) {
+                        IconButton(onClick = { state.search = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(Res.string.action_close), modifier = Modifier.size(16.dp))
+                        }
+                    }
+                },
                 textStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont()),
                 singleLine = true,
             )
@@ -375,16 +382,13 @@ private fun PluginSourceList(
                 { it.name },
                 { it.author },
                 { it.source },
+                { it.description },
             )
-    // Nguồn hỏng (browse fail) + nguồn không khai báo home (không browse được) → ẩn
+    // Tab Nguồn KHÔNG dùng state.search (ô lọc đó chỉ thuộc tab Phần mở rộng — tránh lọc nhầm khi đổi tab)
     val installedList =
         state.installed
             .filter { matchesInstalledGroupTag(it.group, selectedTypeTag) }
-            .matchesSearch(
-                state.search,
-                { it.name },
-                { it.source },
-            ).filter { it.name !in state.brokenSources }
+            .filter { it.name !in state.brokenSources }
     // Pinned trước — như ảnh (pin icon đưa nguồn lên đầu)
     val pinnedFirst = installedList.sortedByDescending { it.name in state.pinnedNames }
     // Nguồn chết: gom section riêng (mờ + Thử lại) thay vì ẩn hẳn — user biết
@@ -685,26 +689,34 @@ private fun InstalledSourceItem(
     }
 }
 
-/** Tab Phần mở rộng: NÂNG CẤP (có bản mới) + CÀI ĐẶT theo category + quản lý kho repo. */
+/** Tab Phần mở rộng: Tiện ích mở Audiotext + NÂNG CẤP + CÀI ĐẶT theo category + quản lý kho repo. */
 private fun LazyListScope.extensionsTab(
     state: PluginState,
     repoList: List<VBookExtensionEntity>,
     categoryExpanded: Map<String, Boolean>,
     onToggleCategory: (String, Boolean) -> Unit,
 ) {
+    val isSearching = state.search.isNotBlank()
     // Group trùng (vd "Truyện Full" / "truyenfull" cùng host) — giữ bản version cao
     val deduped = dedupeExtensions(repoList)
-    // 2 khu theo yêu cầu owner: NÂNG CẤP (có bản mới) + CÀI ĐẶT (chưa có)
+    // Tiện ích mở chính thức của Audiotext (khotruyenchu-open, lacatruyen-open, sangtacviet-open) luôn hiện nổi bật trên đầu
+    val openExts = deduped.filter { isAudiotextOpenExtension(it) }
+    val otherExts = deduped.filterNot { isAudiotextOpenExtension(it) }
+    // 2 khu theo yêu cầu owner: NÂNG CẤP (có bản mới) + CÀI ĐẶT (chưa có; khi đang tìm kiếm thì hiện cả mục đã cài)
     val upgradable =
-        deduped.filter { ext ->
+        otherExts.filter { ext ->
             val installed = state.findInstalled(ext)
-            // Cùng thang với PluginRow (version repo int 17 = 1.7) — so raw int
-            // (17 > 1.3) sinh row NÂNG CẤP ma, bấm không có tác động (bug 260902)
             val repoV = ext.version?.let { it / 10.0 }
             val curV = installed?.version
             installed != null && repoV != null && (curV == null || repoV > curV) && ext.path !in state.encryptedPaths
         }
-    val fresh = deduped.filter { state.findInstalled(it) == null }
+    val upgradableKeys = upgradable.mapTo(HashSet()) { it.path ?: it.name.orEmpty() }
+    val catalogItems =
+        if (isSearching) {
+            otherExts.filter { (it.path ?: it.name.orEmpty()) !in upgradableKeys }
+        } else {
+            otherExts.filter { state.findInstalled(it) == null }
+        }
     val vbookExtUrl = dev.haipham22.leechtext.plugin.vbook.VBookRepositoryClient.VBOOKEXT_CATALOG_URL
     if (state.repos.none { it.link == vbookExtUrl }) {
         item {
@@ -735,6 +747,10 @@ private fun LazyListScope.extensionsTab(
             }
         }
     }
+    if (openExts.isNotEmpty()) {
+        item { SectionHeader("TIỆN ÍCH MỞ AUDIOTEXT (${openExts.size})", true) { } }
+        items(openExts, key = { "open-${it.path ?: it.name}" }) { ext -> PluginRow(state, ext) }
+    }
     if (upgradable.isNotEmpty()) {
         item { SectionHeader(categoryLabel("upgrade", upgradable.size), true) { } }
         // "Cập nhật tất cả" — 260905 owner: cài batch mọi bản mới, không tap từng row
@@ -743,12 +759,12 @@ private fun LazyListScope.extensionsTab(
     }
     // Kho chia theo category: ngôn ngữ (Tiếng Việt/Trung/Anh) + Audio, "Khác" gom phần còn lại
     val byCategory =
-        fresh
+        catalogItems
             .groupBy { extCategory(it) }
             .toList()
             .sortedBy { (cat, _) -> CATEGORY_ORDER.indexOf(cat).let { if (it < 0) CATEGORY_ORDER.size else it } }
     byCategory.forEach { (cat, list) ->
-        val expanded = categoryExpanded[cat] ?: (cat == "vi")
+        val expanded = if (isSearching) true else (categoryExpanded[cat] ?: (cat == "vi"))
         item {
             SectionHeader(categoryLabel(cat, list.size), expanded) { onToggleCategory(cat, expanded) }
         }
@@ -762,6 +778,15 @@ private fun LazyListScope.extensionsTab(
     if (state.reposExpanded) {
         item { RepoManagerSection(state) }
     }
+}
+
+private fun isAudiotextOpenExtension(ext: VBookExtensionEntity): Boolean {
+    val path = ext.path.orEmpty().lowercase()
+    val author = ext.author.orEmpty().lowercase()
+    return path.contains("audiotext-extensions") ||
+        path.contains("-open.zip") ||
+        author == "audiotext" ||
+        author == "leechtext"
 }
 
 /** Nội dung khu KHO REPO: list repo hiện có + field thêm repo mới. */
@@ -1279,6 +1304,20 @@ private fun PluginRowAction(
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
+        }
+
+        else -> {
+            Text(
+                stringResource(Res.string.sources_installed_chip),
+                fontFamily = MonoFont(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier =
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.10f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
         }
     }
 }

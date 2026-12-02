@@ -2,7 +2,7 @@
   "metadata": {
     "name": "Kho Truyện Chữ (Open)",
     "author": "LeechText",
-    "version": 4,
+    "version": 5,
     "source": "https://khotruyenchu.fun",
     "regexp": "(www\\.)?khotruyenchu\\.[a-z0-9-]+/.*",
     "description": "Đọc truyện trên Kho Truyện Chữ (bản mở, hỗ trợ đổi tên miền trong Cài đặt nguồn)",

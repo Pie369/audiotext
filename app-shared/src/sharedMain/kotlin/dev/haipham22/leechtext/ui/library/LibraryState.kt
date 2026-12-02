@@ -552,14 +552,11 @@ class LibraryState(
                 // Tự động tải online ngay (không bắt user bấm nút "Tải chương này")
                 busy = true
                 try {
-                    val fetched =
+                    val (fetched, fetchErr) =
                         withContext(IoDispatcher) {
-                            val plugin = pluginManager.get(book.url ?: "") ?: return@withContext ""
-                            val raw =
-                                dev.haipham22.leechtext.plugin.js.loader.TextLoader
-                                    .with(plugin, log)
-                                    .load(chapter.url)
-                                    .orEmpty()
+                            val plugin = pluginManager.get(book.url ?: "") ?: return@withContext ("" to null)
+                            val loader = dev.haipham22.leechtext.plugin.js.loader.TextLoader.with(plugin, log)
+                            val raw = loader.load(chapter.url).orEmpty()
                             if (raw.isNotBlank()) {
                                 val rawDir = fileIn(book.savePath, "raw")
                                 runCatching { fs.createDirectories(rawDir) }
@@ -567,12 +564,17 @@ class LibraryState(
                                 chapter.completed = true
                                 runCatching { saveHistory(book, log) }
                             }
-                            raw
+                            raw to loader.lastError
                         }
                     if (editingIndex == index) {
                         chapterText = fetched
                         if (fetched.isBlank()) {
-                            message = UiText.Res(Res.string.lib_chapter_not_downloaded)
+                            message =
+                                if (!fetchErr.isNullOrBlank()) {
+                                    UiText.Raw(fetchErr, UiText.Tone.ERROR)
+                                } else {
+                                    UiText.Res(Res.string.lib_chapter_not_downloaded)
+                                }
                         }
                     }
                 } catch (e: Exception) {
@@ -659,11 +661,15 @@ class LibraryState(
                     val plugin =
                         pluginManager.get(url)
                             ?: throw UiException(UiText.Res(Res.string.err_plugin_no_match, listOf(url), UiText.Tone.ERROR))
-                    val text =
-                        dev.haipham22.leechtext.plugin.js.loader.TextLoader
-                            .with(plugin, log)
-                            .load(chapter.url)
-                    if (text.isNullOrEmpty()) throw UiException(UiText.Res(Res.string.addbook_chapter_empty, tone = UiText.Tone.ERROR))
+                    val loader = dev.haipham22.leechtext.plugin.js.loader.TextLoader.with(plugin, log)
+                    val text = loader.load(chapter.url)
+                    if (text.isNullOrEmpty()) {
+                        val err = loader.lastError
+                        if (!err.isNullOrBlank()) {
+                            throw UiException(UiText.Raw(err, UiText.Tone.ERROR))
+                        }
+                        throw UiException(UiText.Res(Res.string.addbook_chapter_empty, tone = UiText.Tone.ERROR))
+                    }
                     chapter.error = false
                     chapter.completed = true
                     val clean =

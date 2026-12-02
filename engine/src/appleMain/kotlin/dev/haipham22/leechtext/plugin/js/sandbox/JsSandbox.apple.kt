@@ -118,6 +118,16 @@ actual class JsSandbox internal actual constructor(
             null
         }
         function("__loadJsFile") { args -> loadJsFile(args.getOrNull(0) as? String) }
+        function("__browserHasLoader") { _ ->
+            dev.haipham22.leechtext.plugin.js.api.BrowserSolverBridge.pageLoader != null
+        }
+        function("__browserLoad") { args ->
+            val loader = dev.haipham22.leechtext.plugin.js.api.BrowserSolverBridge.pageLoader ?: return@function null
+            val targetUrl = args.getOrNull(0) as? String ?: return@function null
+            val readyJs = args.getOrNull(1) as? String
+            val timeoutMs = (args.getOrNull(2) as? Double)?.toLong() ?: 90_000L
+            runCatching { loader(targetUrl, readyJs, timeoutMs) }.getOrNull()
+        }
         evaluate<Any?>(vBookPrelude(), filename = "vbook-prelude.js")
     }
 
@@ -452,7 +462,36 @@ actual class JsSandbox internal actual constructor(
             system: function () { return 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'; }
           };
           globalThis.Engine = {
-            newBrowser: function () { throw new Error('Browser API chỉ có trên desktop (Playwright Chromium) — iOS/macOS không hỗ trợ'); }
+            newBrowser: function () {
+              if (!__browserHasLoader()) {
+                throw new Error('Browser API chỉ có trên desktop (Playwright Chromium) — iOS/macOS không hỗ trợ');
+              }
+              var lastHtml = '';
+              var lastErr = null;
+              var closed = false;
+              var defaultReadyJs = "(function(){ var el = document.querySelector(\"[id^='cld-']\"); if (el && (el.innerText||'').trim().length > 80) return '1'; var mc = document.getElementById('maincontent'); if (mc) { var t = (mc.innerText||'').trim(); if (t.length > 100 && t.indexOf('Nhấp vào để tải') === -1 && t.indexOf('Đang tải nội dung') === -1) return '1'; } return ''; })()";
+              function loadUrl(u, timeoutMs) {
+                lastErr = null;
+                closed = false;
+                var h = __browserLoad(u == null ? '' : String(u), defaultReadyJs, Number(timeoutMs) || 90000);
+                if (!h) {
+                  lastErr = 'Không tải được trang qua trình duyệt WebView iOS (người dùng đã đóng hoặc hết thời gian).';
+                  closed = true;
+                  return null;
+                }
+                lastHtml = String(h);
+                return Html.parse(lastHtml);
+              }
+              return {
+                launch: function (u, timeout) { return loadUrl(u, timeout || 90000); },
+                launchVisible: function (u, timeout) { return loadUrl(u, timeout || 120000); },
+                html: function () { return lastHtml ? Html.parse(lastHtml) : null; },
+                callJs: function () { return null; },
+                lastError: function () { return lastErr; },
+                isClosed: function () { return closed; },
+                close: function () { closed = true; }
+              };
+            }
           };
           var consoleObj = { log: function (m) { __consoleLog(m === undefined ? 'undefined' : (typeof m === 'object' ? JSON.stringify(m) : String(m))); } };
           globalThis.Console = consoleObj;

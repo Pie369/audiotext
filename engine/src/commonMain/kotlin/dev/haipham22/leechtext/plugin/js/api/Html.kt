@@ -73,6 +73,12 @@ class Html(
         selector: String,
     ): JSElements = parse(html).select(selector)
 
+    /** Instance delegate cho Rhino binding (JsApiSetup bind Html(log) instance). */
+    fun clean(
+        html: String?,
+        tags: Array<Any?>?,
+    ): String? = Companion.clean(html, tags)
+
     /** Encode form-style theo tên charset (charset không hợp lệ → nguyên input). */
     private fun encodeWithCharset(
         text: String,

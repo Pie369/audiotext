@@ -13,4 +13,12 @@ import kotlin.concurrent.Volatile
 object BrowserSolverBridge {
     @Volatile
     var solver: ((url: String, timeoutMs: Long) -> String?)? = null
+
+    /**
+     * Tải trang cần JS trình duyệt (vd Sáng Tác Việt) qua WebView trên iOS:
+     * mở WKWebView nạp URL, đợi `readyJs` trả về chuỗi khác rỗng (hoặc user tự xác thực),
+     * trả outerHTML để plugin JS phân tích.
+     */
+    @Volatile
+    var pageLoader: ((url: String, readyJs: String?, timeoutMs: Long) -> String?)? = null
 }

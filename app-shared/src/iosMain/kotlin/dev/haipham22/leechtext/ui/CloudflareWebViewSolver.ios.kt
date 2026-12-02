@@ -40,11 +40,98 @@ object CloudflareWebViewSolver {
     private val log: EngineLogger
         get() = org.koin.mp.KoinPlatformTools.defaultContext().get().get()
 
-    /** Đăng ký solver vào bridge — gọi 1 lần ở MainViewController. */
+    /** Đăng ký solver + pageLoader vào bridge — gọi 1 lần ở MainViewController. */
     fun register(rootProvider: () -> UIViewController?) {
         BrowserSolverBridge.solver = { url, timeoutMs ->
             solve(rootProvider(), url, timeoutMs)
         }
+        BrowserSolverBridge.pageLoader = { url, readyJs, timeoutMs ->
+            loadPage(rootProvider(), url, readyJs, timeoutMs)
+        }
+    }
+
+    /** Blocking — tải trang cần JS/tương tác (vd Sáng Tác Việt) qua WKWebView trên iOS. */
+    private fun loadPage(
+        root: UIViewController?,
+        url: String,
+        readyJs: String?,
+        timeoutMs: Long,
+    ): String? {
+        if (root == null) return null
+        RESULT.value = null
+        val holder = AtomicReference<WKWebView?>(null)
+        val dismissed = AtomicReference(false)
+
+        dispatch_async(dispatch_get_main_queue()) {
+            val popup =
+                PageLoaderViewController(
+                    url = url,
+                    onWebReady = { web -> holder.value = web },
+                    onDismissed = { dismissed.value = true },
+                )
+            popupVC = popup
+            root.presentViewController(popup, animated = true, completion = null)
+        }
+
+        val checkScript =
+            readyJs?.takeIf { it.isNotBlank() }
+                ?: "(document.readyState === 'complete' && document.documentElement.outerHTML.length > 2000) ? '1' : ''"
+        val deadline = TimeSource.Monotonic.markNow()
+        var html: String? = null
+        while (deadline.elapsedNow() < timeoutMs.milliseconds && !dismissed.value) {
+            usleep(650_000u)
+            if (dismissed.value) break
+            val web = holder.value ?: continue
+            val probeDone = AtomicReference(false)
+            dispatch_async(dispatch_get_main_queue()) {
+                web.evaluateJavaScript(checkScript) { readyRes, _ ->
+                    val ok = readyRes?.toString()?.isNotBlank() == true && readyRes.toString() != "false" && readyRes.toString() != "0"
+                    if (ok) {
+                        web.evaluateJavaScript("document.documentElement.outerHTML") { htmlRes, _ ->
+                            val s = htmlRes as? String
+                            if (!s.isNullOrBlank()) RESULT.value = s
+                            probeDone.value = true
+                        }
+                    } else {
+                        probeDone.value = true
+                    }
+                }
+            }
+            var waitCount = 0
+            while (!probeDone.value && waitCount < 10) {
+                usleep(100_000u)
+                waitCount++
+            }
+            RESULT.value?.let {
+                html = it
+                break
+            }
+        }
+
+        dispatch_async(dispatch_get_main_queue()) {
+            popupVC?.dismissViewControllerAnimated(true, completion = null)
+            popupVC = null
+        }
+
+        if (html == null) {
+            log.add("[PageLoader] Cancelled or timeout sau ${timeoutMs}ms")
+            return null
+        }
+
+        WKWebsiteDataStore
+            .defaultDataStore()
+            .httpCookieStore
+            .getAllCookies { cookies ->
+                val header =
+                    (cookies ?: emptyList<Any?>())
+                        .filterIsInstance<NSHTTPCookie>()
+                        .joinToString("; ") { "${it.name}=${it.value}" }
+                if (header.isNotEmpty()) {
+                    CookiesUtils.put(url, header)
+                }
+            }
+        log.add("[PageLoader] HTML: ${html.length} bytes")
+        return html
     }
 
     /** Blocking — gọi từ engine worker thread (KHÔNG phải main). */
@@ -173,4 +260,45 @@ private class CloudflarePopupViewController(
         content.contains("cf_chl_opt") ||
         content.contains("Just a moment...") ||
         content.contains("__cf_chl_jschl_tk__")
+}
+
+/** VC nạp trang cần trình duyệt (vd Sáng Tác Việt) trên iOS — tự đóng khi tải xong, user có thể xác nhận CAPTCHA nếu cần. */
+@OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+private class PageLoaderViewController(
+    private val url: String,
+    private val onWebReady: (WKWebView) -> Unit,
+    private val onDismissed: () -> Unit,
+) : UIViewController(nibName = null, bundle = null) {
+    override fun viewDidLoad() {
+        super.viewDidLoad()
+        view.setBackgroundColor(UIColor.whiteColor)
+
+        val label =
+            UILabel(frame = CGRectMake(16.0, 56.0, 320.0, 44.0)).apply {
+                text = "Đang tải nội dung chương — chạm xác thực nếu trang yêu cầu (vuốt xuống để hủy)…"
+                numberOfLines = 2
+                font = UIFont.systemFontOfSize(13.0)
+            }
+        view.addSubview(label)
+
+        val config = WKWebViewConfiguration()
+        config.websiteDataStore = WKWebsiteDataStore.defaultDataStore()
+        val web =
+            WKWebView(
+                frame = CGRectMake(0.0, 108.0, 360.0, 580.0),
+                configuration = config,
+            )
+        web.autoresizingMask =
+            platform.UIKit.UIViewAutoresizingFlexibleWidth or platform.UIKit.UIViewAutoresizingFlexibleHeight
+        web.setBackgroundColor(UIColor.whiteColor)
+        web.customUserAgent = EngineConfig.USER_AGENT
+        view.addSubview(web)
+        onWebReady(web)
+        web.loadRequest(NSURLRequest(NSURL(string = url)))
+    }
+
+    override fun viewDidDisappear(animated: Boolean) {
+        super.viewDidDisappear(animated)
+        onDismissed()
+    }
 }

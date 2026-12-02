@@ -1,36 +1,39 @@
 {
   "metadata": {
     "author": "Audiotext",
-    "description": "Kho extension mở chính thức của Audiotext (Kho Truyện Chữ, La Cà Truyện, Sáng Tác Việt)"
+    "description": "Kho tiện ích mở chính thức của Audiotext (cập nhật độc lập không cần build lại .msi / .ipa)"
   },
   "data": [
     {
       "name": "Kho Truyện Chữ (Open)",
-      "author": "LeechText",
-      "path": "https://raw.githubusercontent.com/Pie369/audiotext/main/extensions/khotruyenchu-open.zip",
-      "version": 4,
+      "author": "Audiotext",
+      "path": "https://raw.githubusercontent.com/Pie369/audiotext-extensions/main/khotruyenchu-open.zip",
+      "version": 5,
       "source": "https://khotruyenchu.fun",
+      "icon": "https://khotruyenchu.fun/favicon.ico",
       "description": "Đọc truyện trên Kho Truyện Chữ (bản mở, hỗ trợ đổi tên miền trong Cài đặt nguồn)",
       "type": "novel",
       "locale": "vi_VN"
     },
     {
       "name": "La Cà Truyện (Open)",
-      "author": "LeechText",
-      "path": "https://raw.githubusercontent.com/Pie369/audiotext/main/extensions/lacatruyen-open.zip",
-      "version": 5,
+      "author": "Audiotext",
+      "path": "https://raw.githubusercontent.com/Pie369/audiotext-extensions/main/lacatruyen-open.zip",
+      "version": 6,
       "source": "https://lacatruyen.email",
-      "description": "Đọc truyện trên La Cà Truyện (bản mở, hỗ trợ tự đổi mirror & tìm kiếm API)",
+      "icon": "https://lacatruyen.email/favicon.ico",
+      "description": "Đọc truyện trên La Cà Truyện (bản mở, hỗ trợ đổi tên miền và Cookie đăng nhập đọc full chương)",
       "type": "novel",
       "locale": "vi_VN"
     },
     {
       "name": "Sáng Tác Việt (Open)",
-      "author": "LeechText",
-      "path": "https://raw.githubusercontent.com/Pie369/audiotext/main/extensions/sangtacviet-open.zip",
-      "version": 8,
+      "author": "Audiotext",
+      "path": "https://raw.githubusercontent.com/Pie369/audiotext-extensions/main/sangtacviet-open.zip",
+      "version": 9,
       "source": "https://sangtacviet.com",
-      "description": "Đọc truyện trên Sáng Tác Việt (bản mở, tự động thử mirror .com/.pro/.xyz)",
+      "icon": "https://sangtacviet.com/favicon.png",
+      "description": "Đọc truyện trên Sáng Tác Việt (bản mở, hỗ trợ đổi tên miền, xác thực trực tiếp trên PC & iOS)",
       "type": "novel",
       "locale": "vi_VN"
     }

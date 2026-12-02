@@ -9,23 +9,39 @@ function getHost() {
     return h;
 }
 
-function normalizeToHost(u) {
-    var host = getHost();
-    if (!u) return host;
-    if (u.indexOf("http") === 0) return u.replace(/^https?:\/\/[^\/]+/i, host);
-    return host + (u.indexOf("/") === 0 ? u : "/" + u);
+function getMirrors() {
+    var primary = getHost();
+    var all = [primary, "https://sangtacviet.com", "https://sangtacviet.pro", "https://sangtacviet.xyz"];
+    var out = [], seen = {};
+    for (var i = 0; i < all.length; i++) {
+        var u = all[i].replace(/\/+$/, "");
+        if (!seen[u]) { seen[u] = true; out.push(u); }
+    }
+    return out;
+}
+
+function pathOf(u) {
+    if (!u) return "/";
+    var p = u.indexOf("http") === 0 ? u.replace(/^https?:\/\/[^\/]+/i, "") : (u.indexOf("/") === 0 ? u : "/" + u);
+    return p.replace(/\/+$/, "") + "/";
 }
 
 function execute(url) {
-    var host = getHost();
-    // SangTacViet bắt buộc có dấu / cuối URL /truyen/{host}/1/{id}/, thiếu sẽ báo "URL không tồn tại!"
-    var target = normalizeToHost(url).replace(/\/+$/, "") + "/";
-    var res = fetch(target);
-    if (!res.ok) return null;
+    var mirrors = getMirrors();
+    var rel = pathOf(url);
+    var res = null, host = mirrors[0], lastStatus = 0;
+    for (var m = 0; m < mirrors.length; m++) {
+        var candidate = mirrors[m];
+        var r = fetch(candidate + rel, { headers: { "Referer": candidate + "/" } });
+        if (r.ok) { res = r; host = candidate; break; }
+        lastStatus = r.status;
+    }
+    if (!res) return Response.error("Không tải được thông tin truyện trên Sáng Tác Việt (HTTP " + lastStatus + ").");
     var doc = res.html();
     var name = doc.select("#book_name2").text().trim() || doc.select("h1").text().trim();
     var cover = doc.select("#thumb-prop").attr("src") || doc.select("meta[property='og:image']").attr("content") || "";
     if (cover.indexOf("//") === 0) cover = "https:" + cover;
+    else if (cover && cover.indexOf("http") !== 0) cover = host + cover;
     var author = doc.select("h2").first() ? doc.select("h2").first().text().trim() : "Đang cập nhật";
     var desc = doc.select("#book-sumary").html() || "";
     var statusText = doc.select("#bookstatus").text();

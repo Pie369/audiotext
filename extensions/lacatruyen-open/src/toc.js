@@ -298,17 +298,40 @@ function aesSaltedDecrypt(b64, pass) {
 
 var LACA_KEY = "T5Vv41K5zJBHhtODBnOTdrl3shZVEPqzb16Hzfuh4J5tWrb0";
 
+function getMirrors() {
+    var primary = getHost();
+    var all = [primary, "https://lacatruyen.email", "https://lacatruyen.live", "https://lacatruyen.homes", "https://lacatruyen.vip"];
+    var out = [], seen = {};
+    for (var i = 0; i < all.length; i++) {
+        var u = all[i].replace(/\/+$/, "");
+        if (!seen[u]) { seen[u] = true; out.push(u); }
+    }
+    return out;
+}
+
+function pathOf(u) {
+    if (!u) return "/";
+    if (u.indexOf("http") === 0) return u.replace(/^https?:\/\/[^\/]+/i, "") || "/";
+    return u.indexOf("/") === 0 ? u : "/" + u;
+}
+
 function execute(url) {
-    var host = getHost();
-    var target = normalizeToHost(url);
-    var res = fetch(target);
-    if (!res.ok) return null;
+    var mirrors = getMirrors();
+    var rel = pathOf(url);
+    var res = null, host = mirrors[0], target = host + rel, lastStatus = 0;
+    for (var m = 0; m < mirrors.length; m++) {
+        var candidate = mirrors[m];
+        var r = fetch(candidate + rel, { headers: { "Referer": candidate + "/" } });
+        if (r.ok) { res = r; host = candidate; target = candidate + rel; break; }
+        lastStatus = r.status;
+    }
+    if (!res) return Response.error("Không tải được trang truyện trên La Cà Truyện (HTTP " + lastStatus + ").");
     var doc = res.html();
     var nextEl = doc.select("script#__NEXT_DATA__").first();
-    if (!nextEl) return null;
+    if (!nextEl) return Response.error("Không tìm thấy dữ liệu __NEXT_DATA__ trên La Cà Truyện.");
     var nextData = JSON.parse(nextEl.html());
     var story = nextData && nextData.props && nextData.props.pageProps && nextData.props.pageProps.story;
-    if (!story || !story.id) return null;
+    if (!story || !story.id) return Response.error("Không tìm thấy mã truyện trên La Cà Truyện.");
 
     var storyId = String(story.id);
     var perPage = 500;
@@ -330,7 +353,10 @@ function execute(url) {
             },
             body: payload
         });
-        if (!apiRes.ok) break;
+        if (!apiRes.ok) {
+            if (list.length === 0) return Response.error("Lỗi tải danh sách chương La Cà Truyện (HTTP " + apiRes.status + ").");
+            break;
+        }
         var json = apiRes.json();
         if (!json || !json.data) break;
         var decoded = aesSaltedDecrypt(json.data, LACA_KEY);

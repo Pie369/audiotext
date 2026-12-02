@@ -9,53 +9,67 @@ function getHost() {
     return h;
 }
 
-function execute(key, page) {
-    var host = getHost();
-    var target = host + "/search?keyword=" + encodeURIComponent(key);
-    var res = fetch(target);
-    if (!res.ok) return Response.success([], "");
-    var doc = res.html();
-    var list = [];
-    var seen = {};
-    var ndEl = doc.select("script#__NEXT_DATA__").first();
-    if (ndEl) {
-        try {
-            var nd = JSON.parse(ndEl.html());
-            var pp = (nd.props && nd.props.pageProps) || {};
-            var stories = pp.initialStories || pp.stories || [];
-            for (var i = 0; i < stories.length; i++) {
-                var s = stories[i];
-                var slug = s.story_slug || s.slug;
-                if (!slug || seen[slug]) continue;
-                seen[slug] = true;
-                var img = s.story_image || s.image || "";
-                if (img && img.indexOf("http") !== 0) img = "https://cms.metruyen.com/storage/uploads/" + img;
-                list.push({
-                    name: s.story_title || s.title || slug,
-                    link: host + "/story/" + slug,
-                    cover: img,
-                    description: s.story_description || s.description || "",
-                    host: host
-                });
-            }
-        } catch (e) {}
+function getMirrors() {
+    var primary = getHost();
+    var all = [primary, "https://lacatruyen.email", "https://lacatruyen.live", "https://lacatruyen.homes", "https://lacatruyen.vip"];
+    var out = [], seen = {};
+    for (var i = 0; i < all.length; i++) {
+        var u = all[i].replace(/\/+$/, "");
+        if (!seen[u]) { seen[u] = true; out.push(u); }
     }
-    if (list.length === 0) {
-        var links = doc.select("a[href*='/story/']");
-        for (var j = 0; j < links.size(); j++) {
-            var a = links.get(j);
-            var href = a.attr("href");
-            var name = a.text().trim();
-            if (!href || !name || seen[href]) continue;
-            seen[href] = true;
+    return out;
+}
+
+function buildCover(img) {
+    if (!img) return "";
+    if (img.indexOf("http") === 0) return img;
+    return "https://cms.metruyen.com/storage/uploads/" + img.replace(/^\/+/, "");
+}
+
+function execute(key, page) {
+    var mirrors = getMirrors();
+    var pageNum = parseInt(page || "1", 10) || 1;
+    var lastStatus = 0;
+
+    // Cách 1 (API chính thức của La Cà Truyện): POST /api/stories/search
+    for (var m = 0; m < mirrors.length; m++) {
+        var host = mirrors[m];
+        var res = fetch(host + "/api/stories/search", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Referer": host + "/search",
+                "Origin": host
+            },
+            body: JSON.stringify({ search: String(key || "").trim(), page: pageNum })
+        });
+        if (!res.ok) {
+            lastStatus = res.status;
+            continue;
+        }
+        var json = res.json();
+        var items = (json && (json.data || json.stories)) || [];
+        var list = [];
+        var seen = {};
+        for (var i = 0; i < items.length; i++) {
+            var s = items[i];
+            if (!s) continue;
+            var slug = s.slug || s.story_slug || "";
+            if (!slug || seen[slug]) continue;
+            seen[slug] = true;
+            var author = s.author || s.author_pen_name || s.author_name || "";
+            var desc = author ? (author + (s.description ? " · " + s.description : "")) : (s.description || s.story_description || "");
             list.push({
-                name: name,
-                link: href.indexOf("http") === 0 ? href : host + href,
-                cover: a.select("img").attr("src") || "",
-                description: "",
+                name: s.title || s.story_title || slug,
+                link: host + "/story/" + slug,
+                cover: buildCover(s.image || s.story_image || ""),
+                description: desc,
                 host: host
             });
         }
+        var next = list.length >= 12 ? String(pageNum + 1) : "";
+        return Response.success(list, next);
     }
-    return Response.success(list, "");
+
+    return Response.error("Không tìm kiếm được trên La Cà Truyện (HTTP " + lastStatus + "). Hãy kiểm tra mạng hoặc đổi tên miền trong Cài đặt nguồn.");
 }

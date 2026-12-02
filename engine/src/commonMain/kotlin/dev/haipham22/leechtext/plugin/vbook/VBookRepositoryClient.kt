@@ -30,6 +30,9 @@ class VBookRepositoryClient(
 
         const val VBOOKEXT_CATALOG_URL = "https://www.vbookext.me/api/catalog.json"
 
+        const val OPEN_EXTENSIONS_REPO_URL =
+            "https://raw.githubusercontent.com/Pie369/audiotext/main/extensions/repository.json"
+
         private const val CACHE_TTL_MS = 30 * 60 * 1000L // 30 minutes
 
         // Memory-bounded cache

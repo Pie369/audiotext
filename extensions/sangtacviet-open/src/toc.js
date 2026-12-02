@@ -9,23 +9,40 @@ function getHost() {
     return h;
 }
 
-function normalizeToHost(u) {
-    var host = getHost();
-    if (!u) return host;
-    if (u.indexOf("http") === 0) return u.replace(/^https?:\/\/[^\/]+/i, host);
-    return host + (u.indexOf("/") === 0 ? u : "/" + u);
+function getMirrors() {
+    var primary = getHost();
+    var all = [primary, "https://sangtacviet.com", "https://sangtacviet.pro", "https://sangtacviet.xyz"];
+    var out = [], seen = {};
+    for (var i = 0; i < all.length; i++) {
+        var u = all[i].replace(/\/+$/, "");
+        if (!seen[u]) { seen[u] = true; out.push(u); }
+    }
+    return out;
 }
 
 function execute(url) {
-    var host = getHost();
-    var target = normalizeToHost(url);
-    var m = target.match(/\/truyen\/([^\/]+)\/\d+\/([^\/]+)/);
+    var m = String(url || "").match(/\/truyen\/([^\/]+)\/\d+\/([^\/]+)/);
     if (!m) return Response.error("URL Sáng Tác Việt không hợp lệ");
     var sourceHost = m[1];
     var bookId = m[2];
-    var apiUrl = host + "/index.php?ngmar=chapterlist&h=" + encodeURIComponent(sourceHost) + "&bookid=" + encodeURIComponent(bookId) + "&sajax=getchapterlist";
-    var res = fetch(apiUrl, { headers: { "Referer": target } });
-    if (!res.ok) return null;
+    var apiPath = "/index.php?ngmar=chapterlist&h=" + encodeURIComponent(sourceHost) + "&bookid=" + encodeURIComponent(bookId) + "&sajax=getchapterlist";
+
+    var mirrors = getMirrors();
+    var res = null, host = mirrors[0], lastStatus = 0;
+    for (var k = 0; k < mirrors.length; k++) {
+        var candidate = mirrors[k];
+        var ref = candidate + "/truyen/" + sourceHost + "/1/" + bookId + "/";
+        var r = fetch(candidate + apiPath, {
+            headers: {
+                "Referer": ref,
+                "X-Requested-With": "XMLHttpRequest"
+            }
+        });
+        if (r.ok) { res = r; host = candidate; break; }
+        lastStatus = r.status;
+    }
+    if (!res) return Response.error("Không tải được danh sách chương Sáng Tác Việt (HTTP " + lastStatus + ").");
+
     var json = res.json();
     if (!json || !json.data) return Response.success([]);
     var raw = String(json.data);

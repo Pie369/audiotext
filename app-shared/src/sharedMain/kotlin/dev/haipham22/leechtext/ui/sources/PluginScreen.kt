@@ -390,7 +390,7 @@ private fun PluginSourceList(
     // Nguồn chết: gom section riêng (mờ + Thử lại) thay vì ẩn hẳn — user biết
     // nguồn tồn tại nhưng site không phản hồi (dogfood 260906)
     val brokenInstalled = state.installed.filter { it.name in state.brokenSources }
-    var brokenExpanded by remember { mutableStateOf(false) }
+    var brokenExpanded by remember { mutableStateOf(true) }
 
     // weight(1f) từ caller — nếu không LazyColumn chiếm trọn chỗ còn lại, message
     // (lỗi fetch, gợi ý cài lại khi mất nguồn) bị đẩy ra ngoài màn hình
@@ -1353,8 +1353,21 @@ private fun PluginConfigDialog(
         },
         confirmButton = {
             androidx.compose.material3.Button(onClick = {
-                // Áp 1 lần — bỏ key số rỗng (= dùng global default)
-                plugin.source = domain.trim().ifEmpty { null }
+                // Đồng bộ Tên miền (source) ↔ BASE_HOST và gỡ khỏi danh sách nguồn lỗi
+                val trimmedDomain = domain.trim()
+                val baseHost = config["BASE_HOST"]?.trim().orEmpty()
+                val oldSource = plugin.source?.trim().orEmpty()
+                if (spec.containsKey("BASE_HOST")) {
+                    if (trimmedDomain.isNotEmpty() && trimmedDomain != oldSource && baseHost == oldSource) {
+                        config["BASE_HOST"] = trimmedDomain
+                    } else if (baseHost.isNotEmpty() && baseHost != oldSource) {
+                        plugin.source = baseHost
+                    } else {
+                        plugin.source = trimmedDomain.ifEmpty { null }
+                    }
+                } else {
+                    plugin.source = trimmedDomain.ifEmpty { null }
+                }
                 val numberKeys = setOf("thread_num", "delay", "timeout")
                 plugin.config =
                     config
@@ -1364,6 +1377,7 @@ private fun PluginConfigDialog(
                 state.pluginPersistence.saveAtomic(plugin)
                 state.pluginManager.add(plugin) // re-add → update entity trong list
                 state.installed = state.pluginManager.list()
+                plugin.name?.let { state.retrySource(it) }
                 onDismiss()
             }) { Text(stringResource(Res.string.action_save)) }
         },

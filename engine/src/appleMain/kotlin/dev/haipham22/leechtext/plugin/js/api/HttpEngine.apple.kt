@@ -10,26 +10,42 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
-import io.ktor.http.contentType
+import io.ktor.http.content.ByteArrayContent
 import kotlinx.coroutines.runBlocking
 import platform.posix.usleep
 
 /**
  * Apple actual của HTTP executor (P5.2c) — ktor Darwin engine (okhttp không có artifact
  * native). Timeout 90s match JVM; redirect theo default engine.
- * ponytail: redirect cuối không expose X-Final-Url — Html.parseUrl baseUri fallback
- * URL gốc; thêm khi plugin cần abs: URL sau redirect.
+ * Lưu ý Ktor: KHÔNG gọi header("Content-Type", ...) trực tiếp (ném UnsafeHeaderException
+ * khiến mọi POST JSON/form như La Cà Truyện / TruyenVN chết trên iOS) — truyền qua ByteArrayContent.
  */
 internal actual fun httpExecute(
     spec: HttpSpec,
     log: EngineLogger,
 ): HttpResult = runBlocking {
+    val explicitCt =
+        spec.bodyContentType
+            ?: spec.headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value
+    val parsedCt =
+        explicitCt?.let { raw ->
+            runCatching { ContentType.parse(raw) }.getOrNull()
+        }
     val response: HttpResponse =
         CLIENT.request(spec.url) {
             method = HttpMethod.parse(spec.method)
-            for ((k, v) in spec.headers) header(k, v)
-            spec.bodyContentType?.let { contentType(ContentType.parse(it)) }
-            spec.body?.let { setBody(it) }
+            for ((k, v) in spec.headers) {
+                if (k.equals("Content-Type", ignoreCase = true) || k.equals("Content-Length", ignoreCase = true)) {
+                    continue
+                }
+                header(k, v)
+            }
+            val bytes = spec.body
+            if (bytes != null) {
+                setBody(ByteArrayContent(bytes, parsedCt ?: ContentType.Application.OctetStream))
+            } else if (spec.method in setOf("POST", "PUT", "PATCH")) {
+                setBody(ByteArrayContent(ByteArray(0), parsedCt ?: ContentType.Application.FormUrlEncoded))
+            }
         }
     val headers = HashMap<String, String>()
     for (name in response.headers.names()) {

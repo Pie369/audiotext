@@ -176,7 +176,10 @@ actual class JsSandbox internal actual constructor(
         val headers = HashMap<String, String>()
         runCatching {
             val obj = LeechJson.parseToJsonElement(headersJson) as? kotlinx.serialization.json.JsonObject
-            obj?.forEach { (k, v) -> headers[k] = v.toString().trim('"') }
+            obj?.forEach { (k, v) ->
+                val str = (v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString()
+                headers[k] = str
+            }
         }
 
         val result =

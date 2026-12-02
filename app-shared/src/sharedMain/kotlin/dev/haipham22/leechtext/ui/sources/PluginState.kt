@@ -233,7 +233,10 @@ class PluginState(
                     repos = savedRepos
                     val repoUrls =
                         (
-                            listOf(dev.haipham22.leechtext.plugin.vbook.VBookRepositoryClient.getDefaultRegistryUrl()) +
+                            listOf(
+                                dev.haipham22.leechtext.plugin.vbook.VBookRepositoryClient.OPEN_EXTENSIONS_REPO_URL,
+                                dev.haipham22.leechtext.plugin.vbook.VBookRepositoryClient.getDefaultRegistryUrl(),
+                            ) +
                                 savedRepos.filter { it.isEnabled }.mapNotNull { it.link?.takeIf { u -> u.isNotBlank() } }
                             ).distinct()
                     val all = ArrayList<VBookExtensionEntity>()
@@ -300,6 +303,10 @@ class PluginState(
             // installPlugin = download zip + convert — blocking network/IO, chạy IO khỏi đứng main
             val ok = withContext(IoDispatcher) { service.installPlugin(extension) }
             installed = pluginManager.list()
+            if (ok) {
+                extension.name?.let { retrySource(it) }
+                findInstalled(extension)?.name?.let { retrySource(it) }
+            }
             message =
                 if (ok) {
                     UiText.Res(Res.string.plugins_installed, listOf(extension.name ?: ""), UiText.Tone.SUCCESS)
@@ -325,6 +332,7 @@ class PluginState(
                     service.installFromLocalZip(path.toPath())
                 }
             installed = pluginManager.list()
+            entity.name?.let { retrySource(it) }
             message =
                 UiText.Res(
                     dev.haipham22.leechtext.resources.Res.string.sources_install_local_ok,

@@ -2,7 +2,7 @@
   "metadata": {
     "name": "Sáng Tác Việt (Open)",
     "author": "LeechText",
-    "version": 7,
+    "version": 8,
     "source": "https://sangtacviet.com",
     "regexp": "(www\\.)?sangtacviet\\.[a-z0-9-]+/.*",
     "description": "Đọc truyện trên Sáng Tác Việt (bản mở, hỗ trợ đổi tên miền trong Cài đặt nguồn)",

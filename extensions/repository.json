@@ -1,0 +1,38 @@
+{
+  "metadata": {
+    "author": "Audiotext",
+    "description": "Kho extension mở chính thức của Audiotext (Kho Truyện Chữ, La Cà Truyện, Sáng Tác Việt)"
+  },
+  "data": [
+    {
+      "name": "Kho Truyện Chữ (Open)",
+      "author": "LeechText",
+      "path": "https://raw.githubusercontent.com/Pie369/audiotext/main/extensions/khotruyenchu-open.zip",
+      "version": 4,
+      "source": "https://khotruyenchu.fun",
+      "description": "Đọc truyện trên Kho Truyện Chữ (bản mở, hỗ trợ đổi tên miền trong Cài đặt nguồn)",
+      "type": "novel",
+      "locale": "vi_VN"
+    },
+    {
+      "name": "La Cà Truyện (Open)",
+      "author": "LeechText",
+      "path": "https://raw.githubusercontent.com/Pie369/audiotext/main/extensions/lacatruyen-open.zip",
+      "version": 5,
+      "source": "https://lacatruyen.email",
+      "description": "Đọc truyện trên La Cà Truyện (bản mở, hỗ trợ tự đổi mirror & tìm kiếm API)",
+      "type": "novel",
+      "locale": "vi_VN"
+    },
+    {
+      "name": "Sáng Tác Việt (Open)",
+      "author": "LeechText",
+      "path": "https://raw.githubusercontent.com/Pie369/audiotext/main/extensions/sangtacviet-open.zip",
+      "version": 8,
+      "source": "https://sangtacviet.com",
+      "description": "Đọc truyện trên Sáng Tác Việt (bản mở, tự động thử mirror .com/.pro/.xyz)",
+      "type": "novel",
+      "locale": "vi_VN"
+    }
+  ]
+}

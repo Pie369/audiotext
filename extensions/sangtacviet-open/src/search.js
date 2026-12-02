@@ -9,19 +9,36 @@ function getHost() {
     return h;
 }
 
-function normalizeToHost(u) {
-    var host = getHost();
-    if (!u) return host;
-    if (u.indexOf("http") === 0) return u.replace(/^https?:\/\/[^\/]+/i, host);
-    return host + (u.indexOf("/") === 0 ? u : "/" + u);
+function getMirrors() {
+    var primary = getHost();
+    var all = [primary, "https://sangtacviet.com", "https://sangtacviet.pro", "https://sangtacviet.xyz"];
+    var out = [], seen = {};
+    for (var i = 0; i < all.length; i++) {
+        var u = all[i].replace(/\/+$/, "");
+        if (!seen[u]) { seen[u] = true; out.push(u); }
+    }
+    return out;
 }
 
 function execute(key, page) {
-    var host = getHost();
+    var mirrors = getMirrors();
     var p = parseInt(page || "1", 10) || 1;
-    var target = host + "/io/searchtp/searchBooks?find=" + encodeURIComponent(key) + "&minc=0&p=" + p;
-    var res = fetch(target);
-    if (!res.ok) return null;
+    var rel = "/io/searchtp/searchBooks?find=" + encodeURIComponent(String(key || "").trim()) + "&minc=0&p=" + p;
+
+    var res = null, host = mirrors[0], lastStatus = 0;
+    for (var m = 0; m < mirrors.length; m++) {
+        var candidate = mirrors[m];
+        var r = fetch(candidate + rel, {
+            headers: {
+                "Referer": candidate + "/",
+                "X-Requested-With": "XMLHttpRequest"
+            }
+        });
+        if (r.ok) { res = r; host = candidate; break; }
+        lastStatus = r.status;
+    }
+    if (!res) return Response.error("Không tìm kiếm được trên Sáng Tác Việt (HTTP " + lastStatus + ").");
+
     var doc = res.html();
     var list = [];
     var seen = {};
@@ -38,9 +55,10 @@ function execute(key, page) {
         var cover = a.select("img").attr("src") || a.select("img").attr("data-src") || "";
         if (cover.indexOf("//") === 0) cover = "https:" + cover;
         else if (cover && cover.indexOf("http") !== 0) cover = host + cover;
+        var link = (href.indexOf("http") === 0 ? href.replace(/^https?:\/\/[^\/]+/i, host) : host + (href.indexOf("/") === 0 ? href : "/" + href)).replace(/\/+$/, "") + "/";
         list.push({
             name: name,
-            link: normalizeToHost(href).replace(/\/+$/, "") + "/",
+            link: link,
             cover: cover,
             description: a.select(".searchbookauthor").text().trim(),
             host: host

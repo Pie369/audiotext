@@ -58,11 +58,17 @@ class BrowseLoader(
         // script đó, phải resolve từ package plugin thay vì chỉ 5 key cố định
     } ?: plugin.extraScripts?.get("$scriptName.js")
 
+    var lastError: String? = null
+        private set
+
     /** Menu (home/genre) — tabs dẫn tới script list truyện. */
     suspend fun menu(scriptName: String): List<BrowseTab>? = EngineDispatchers.withEngine {
+        lastError = null
         val result = run(scriptName, emptyList()) ?: return@withEngine null
         if (!Response.isSuccess(result)) {
-            log.add("[BrowseLoader] $scriptName error: ${Response.getErrorMessage(result)}")
+            val err = Response.getErrorMessage(result)
+            lastError = err
+            log.add("[BrowseLoader] $scriptName error: $err")
             return@withEngine null
         }
         parseTabs(Response.getData(result))
@@ -74,9 +80,12 @@ class BrowseLoader(
         input: String?,
         page: String? = "0",
     ): BrowseNovels? = EngineDispatchers.withEngine {
+        lastError = null
         val result = run(scriptName, listOf(input, page ?: "0")) ?: return@withEngine null
         if (!Response.isSuccess(result)) {
-            log.add("[BrowseLoader] $scriptName error: ${Response.getErrorMessage(result)}")
+            val err = Response.getErrorMessage(result)
+            lastError = err
+            log.add("[BrowseLoader] $scriptName error: $err")
             return@withEngine null
         }
         BrowseNovels(

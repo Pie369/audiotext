@@ -45,7 +45,13 @@ class SourceBrowseState(
         val result = runCatching { loader.menu("home") }.getOrNull()
         tabs = result.orEmpty()
         if (tabs.isEmpty()) {
-            message = UiText.Res(Res.string.browse_no_catalog, tone = UiText.Tone.ERROR)
+            val err = loader.lastError?.takeIf { it.isNotBlank() }
+            message =
+                if (err != null) {
+                    UiText.Raw(err, tone = UiText.Tone.ERROR)
+                } else {
+                    UiText.Res(Res.string.browse_no_catalog, tone = UiText.Tone.ERROR)
+                }
             onBroken() // nguồn hỏng — báo caller ẩn khỏi danh sách
         }
         loading = false
@@ -61,7 +67,15 @@ class SourceBrowseState(
         val result = runCatching { loader.novels(script, tab.input, "1") }.getOrNull()
         novels = result?.novels.orEmpty()
         nextPage = result?.nextPage
-        if (novels.isEmpty()) message = UiText.Res(Res.string.browse_no_novels, tone = UiText.Tone.ERROR)
+        if (novels.isEmpty()) {
+            val err = loader.lastError?.takeIf { it.isNotBlank() }
+            message =
+                if (err != null) {
+                    UiText.Raw(err, tone = UiText.Tone.ERROR)
+                } else {
+                    UiText.Res(Res.string.browse_no_novels, tone = UiText.Tone.ERROR)
+                }
+        }
         loading = false
     }
 

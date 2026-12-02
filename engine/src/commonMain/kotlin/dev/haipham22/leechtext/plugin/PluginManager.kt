@@ -200,8 +200,13 @@ class PluginManager(
         monitorLock(lock) {
             for (existing in pluginList) {
                 if (existing.regex == plugin.regex) {
+                    val oldUuid = existing.uuid
                     // Update existing plugin
                     existing.apply(plugin)
+                    if (!oldUuid.isNullOrBlank() && oldUuid != existing.uuid) {
+                        (pluginsDir() / "$oldUuid.plugin").deleteLogged("PluginManager", log)
+                    }
+                    notifyListeners()
                     return@monitorLock
                 }
             }

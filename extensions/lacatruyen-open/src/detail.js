@@ -9,18 +9,34 @@ function getHost() {
     return h;
 }
 
-function normalizeToHost(u) {
-    var host = getHost();
-    if (!u) return host;
-    if (u.indexOf("http") === 0) return u.replace(/^https?:\/\/[^\/]+/i, host);
-    return host + (u.indexOf("/") === 0 ? u : "/" + u);
+function getMirrors() {
+    var primary = getHost();
+    var all = [primary, "https://lacatruyen.email", "https://lacatruyen.live", "https://lacatruyen.homes", "https://lacatruyen.vip"];
+    var out = [], seen = {};
+    for (var i = 0; i < all.length; i++) {
+        var u = all[i].replace(/\/+$/, "");
+        if (!seen[u]) { seen[u] = true; out.push(u); }
+    }
+    return out;
+}
+
+function pathOf(u) {
+    if (!u) return "/";
+    if (u.indexOf("http") === 0) return u.replace(/^https?:\/\/[^\/]+/i, "") || "/";
+    return u.indexOf("/") === 0 ? u : "/" + u;
 }
 
 function execute(url) {
-    var host = getHost();
-    var target = normalizeToHost(url);
-    var res = fetch(target);
-    if (!res.ok) return null;
+    var mirrors = getMirrors();
+    var rel = pathOf(url);
+    var res = null, host = mirrors[0], lastStatus = 0;
+    for (var m = 0; m < mirrors.length; m++) {
+        var candidate = mirrors[m];
+        var r = fetch(candidate + rel, { headers: { "Referer": candidate + "/" } });
+        if (r.ok) { res = r; host = candidate; break; }
+        lastStatus = r.status;
+    }
+    if (!res) return Response.error("Không tải được thông tin truyện trên La Cà Truyện (HTTP " + lastStatus + ").");
     var doc = res.html();
     var ndEl = doc.select("script#__NEXT_DATA__").first();
     if (ndEl) {
@@ -33,7 +49,7 @@ function execute(url) {
                 return Response.success({
                     name: story.title || "",
                     cover: img,
-                    author: story.author || "Đang cập nhật",
+                    author: story.author || story.author_pen_name || "Đang cập nhật",
                     description: story.detail || story.description || "",
                     detail: story.description || "",
                     host: host,

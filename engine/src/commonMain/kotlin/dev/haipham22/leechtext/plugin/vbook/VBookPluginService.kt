@@ -104,8 +104,11 @@ class VBookPluginService(
                     throw VBookPluginException("Plugin validation failed: ${extension.name}")
                 }
 
-                // Check name conflict
-                if (hasNameConflict(pluginEntity.name)) {
+                // Trùng plugin đã cài (cùng regex hoặc cùng tên+host) → giữ nguyên UUID để ghi đè sạch file .plugin cũ
+                val existing = findMatchingInstalled(pluginEntity)
+                if (existing != null && !existing.uuid.isNullOrBlank()) {
+                    pluginEntity.uuid = existing.uuid
+                } else if (hasNameConflict(pluginEntity.name)) {
                     pluginEntity.name = pluginEntity.name + " (vBook)"
                 }
 
@@ -128,7 +131,7 @@ class VBookPluginService(
         }
     }
 
-    /** Cài plugin vBook từ file .zip cục bộ (unencrypted). */
+    /** Cài hoặc cập nhật plugin vBook từ file .zip cục bộ (unencrypted). */
     @Throws(VBookPluginException::class)
     fun installFromLocalZip(zipPath: okio.Path): PluginEntity {
         ensureWorkingDirectory()
@@ -137,13 +140,30 @@ class VBookPluginService(
         if (!pluginPersistence.validate(pluginEntity)) {
             throw VBookPluginException("Plugin validation failed: ${pluginEntity.name}")
         }
-        if (hasNameConflict(pluginEntity.name)) {
+        val existing = findMatchingInstalled(pluginEntity)
+        if (existing != null && !existing.uuid.isNullOrBlank()) {
+            pluginEntity.uuid = existing.uuid
+        } else if (hasNameConflict(pluginEntity.name)) {
             pluginEntity.name = pluginEntity.name + " (vBook)"
         }
         pluginPersistence.saveAtomic(pluginEntity)
         pluginManager.add(pluginEntity)
         log.add("Successfully installed local plugin: ${pluginEntity.name}")
         return pluginEntity
+    }
+
+    private fun findMatchingInstalled(candidate: PluginEntity): PluginEntity? {
+        val list = pluginManager.list()
+        val candHost = parseHost(candidate.source.orEmpty())?.removePrefix("www.")?.lowercase()
+        val candName = candidate.name?.replace("(vBook)", "", ignoreCase = true)?.trim()?.lowercase()
+        return list.firstOrNull { ex ->
+            (candidate.regex != null && ex.regex == candidate.regex) ||
+                (
+                    candHost != null &&
+                        parseHost(ex.source.orEmpty())?.removePrefix("www.")?.lowercase() == candHost &&
+                        ex.name?.replace("(vBook)", "", ignoreCase = true)?.trim()?.lowercase() == candName
+                    )
+        }
     }
 
     /**

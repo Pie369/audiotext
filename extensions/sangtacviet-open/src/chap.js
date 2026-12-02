@@ -9,11 +9,30 @@ function getHost() {
     return h;
 }
 
-function normalizeToHost(u) {
-    var host = getHost();
-    if (!u) return host;
-    if (u.indexOf("http") === 0) return u.replace(/^https?:\/\/[^\/]+/i, host);
-    return host + (u.indexOf("/") === 0 ? u : "/" + u);
+function getMirrors() {
+    var primary = getHost();
+    var all = [primary, "https://sangtacviet.com", "https://sangtacviet.pro", "https://sangtacviet.xyz"];
+    var out = [], seen = {};
+    for (var i = 0; i < all.length; i++) {
+        var u = all[i].replace(/\/+$/, "");
+        if (!seen[u]) { seen[u] = true; out.push(u); }
+    }
+    return out;
+}
+
+function pathOf(u) {
+    if (!u) return "/";
+    var p = u.indexOf("http") === 0 ? u.replace(/^https?:\/\/[^\/]+/i, "") : (u.indexOf("/") === 0 ? u : "/" + u);
+    return p.replace(/\/+$/, "") + "/";
+}
+
+function pickWorkingHost(rel) {
+    var mirrors = getMirrors();
+    for (var i = 0; i < mirrors.length; i++) {
+        var r = fetch(mirrors[i] + "/");
+        if (r.ok) return mirrors[i];
+    }
+    return mirrors[0];
 }
 
 function sleepMs(ms) {
@@ -36,7 +55,9 @@ function sleepMs(ms) {
 }
 
 function execute(url) {
-    var target = normalizeToHost(url);
+    var rel = pathOf(url);
+    var host = pickWorkingHost(rel);
+    var target = host + rel;
     var browser;
     try {
         browser = Engine.newBrowser();
@@ -68,7 +89,7 @@ function execute(url) {
                 try { browser.callJs("() => { if (typeof gotox === 'function') gotox(); }", 3000); } catch (e) {}
             }
         }
-        return Response.error("Hết thời gian chờ nội dung chương trên Sáng Tác Việt.");
+        return Response.error("Hết thời gian chờ nội dung chương trên Sáng Tác Việt (" + host + ").");
     } catch (e) {
         return Response.error("Lỗi tải chương Sáng Tác Việt: " + e);
     } finally {

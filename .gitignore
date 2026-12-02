@@ -1,0 +1,163 @@
+# Compiled class files
+*.class
+
+# Log files
+*.log
+
+# BlueJ files
+*.ctxt
+
+# Mobile Tools for Java (J2ME)
+.mtj.tmp/
+
+# Package Files
+*.jar
+*.war
+*.nar
+*.ear
+*.zip
+*.tar.gz
+*.rar
+
+# Virtual machine crash logs
+hs_err_pid*
+replay_pid*
+
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+
+# Generated version properties (contains local paths)
+src/main/resources/version.properties
+
+# AppInfo.VERSION sinh bởi :engine:generateAppInfo từ app.version
+engine/src/commonMain/generated/
+
+# IntelliJ IDEA
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+
+# Eclipse
+.metadata
+bin/
+tmp/
+*.tmp
+*.bak
+*.swp
+*~.nib
+local.properties
+.settings/
+.loadpath
+.recommenders
+.project
+.classpath
+.factorypath
+.buildpath
+
+# NetBeans
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+# VS Code
+.vscode/
+
+# Jetbrains
+.idea/
+
+# Operating System
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Node.js (for development tools)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+
+# Python (for pre-commit)
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+env/
+venv/
+.venv/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Temporary files
+*.tmp
+*.temp
+*~
+
+# Application specific
+logs/
+cache/
+*.db
+*.sqlite
+*.sqlite3
+
+# Test results
+test-results/
+test-output/
+output/
+
+# Coverage reports
+coverage/
+*.lcov
+
+# Secrets baseline for detect-secrets
+.secrets.baseline
+
+# Local environment files
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Backup files
+*.backup
+*.bak
+
+# JVM memory dumps
+*.hprof
+
+# Application working directories
+workspace/
+downloads/
+temp/
+/.idea/
+
+# Runtime data dir (legacy bug wrote here via relative path; real dir is ~/.leechtext)
+/tools/plugins/
+.kotlin/
+
+# Xcode
+iosApp/iosApp.xcodeproj/xcuserdata/
+iosApp/iosApp.xcodeproj/project.xcworkspace/
+iosApp/DerivedData/
+.dogfood/
+
+# SonarQube scanner working dir
+.scannerwork/
+
+# Internal AI session notes — không public
+plans/
+.claude/agents/
+.claude/commands/

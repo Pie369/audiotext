@@ -62,17 +62,23 @@ import androidx.compose.ui.unit.dp
 import dev.haipham22.leechtext.resources.Res
 import dev.haipham22.leechtext.resources.action_close
 import dev.haipham22.leechtext.resources.book_chapter_list
+import dev.haipham22.leechtext.resources.book_episode_list
 import dev.haipham22.leechtext.resources.book_search_chapters
+import dev.haipham22.leechtext.resources.book_search_episodes
 import dev.haipham22.leechtext.resources.cd_add_bookmark
 import dev.haipham22.leechtext.resources.cd_add_filter_rule
 import dev.haipham22.leechtext.resources.cd_edit_chapter
 import dev.haipham22.leechtext.resources.cd_more
 import dev.haipham22.leechtext.resources.cd_next_chapter
+import dev.haipham22.leechtext.resources.cd_next_episode
 import dev.haipham22.leechtext.resources.cd_prev_chapter
+import dev.haipham22.leechtext.resources.cd_prev_episode
 import dev.haipham22.leechtext.resources.cd_redownload_chapter
+import dev.haipham22.leechtext.resources.cd_redownload_episode
 import dev.haipham22.leechtext.resources.cd_remove_bookmark
 import dev.haipham22.leechtext.resources.cd_view
 import dev.haipham22.leechtext.resources.chapter_default_name
+import dev.haipham22.leechtext.resources.episode_default_name
 import dev.haipham22.leechtext.resources.reader_auto_scroll
 import dev.haipham22.leechtext.resources.reader_auto_scroll_speed
 import dev.haipham22.leechtext.resources.reader_bg
@@ -188,15 +194,16 @@ internal data class ReaderHeaderActions(
     val onToggleFullscreen: () -> Unit,
     val onToggleEdit: () -> Unit,
     val onAddRule: () -> Unit,
-    // dogfood 260906: nhãn "Ch. n" mở picker + icon bookmark lưu đánh dấu
+    // dogfood 260906: nhãn "Ch. n" / "Tập n" mở picker + icon bookmark lưu đánh dấu
     val onPickChapter: () -> Unit = {},
     val onBookmark: () -> Unit = {},
     val onToggleTts: () -> Unit = {},
     val showTts: Boolean = true,
+    val mediaKind: ChapterMediaKind = ChapterMediaKind.NOVEL,
 )
 
 /**
- * Header reader 56dp: đóng, tên sách, Ch. n mono, hiển thị (font/size/nền),
+ * Header reader 56dp: đóng, tên sách, Ch. n / Tập n mono, hiển thị (font/size/nền cho truyện chữ),
  * fullscreen, bookmark, menu ⋮ (tải lại/rule/sửa). Mobile <600dp kiểu Kindle:
  * hàng icon gọn (back…Tt/bookmark/⋮), tên sách căn giữa dòng dưới.
  */
@@ -219,7 +226,7 @@ internal fun ReaderHeader(
                 IconButton(onClick = { state.closeChapter() }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.action_close))
                 }
-                ReaderHeaderTitles(compact, idx, state, actions.onPickChapter)
+                ReaderHeaderTitles(compact, idx, state, actions.onPickChapter, isVideo = actions.mediaKind == ChapterMediaKind.VIDEO)
                 HeaderActionsRow(compact, idx, state, editMode, fontKey, fullscreen, actions)
             }
             // Mobile: tên sách căn giữa dưới hàng icon, kiểu Kindle
@@ -238,7 +245,7 @@ internal fun ReaderHeader(
     }
 }
 
-/** Nửa phải hàng header: Aa + fullscreen (desktop) + bookmark + menu ⋮ (tách cho S3776). */
+/** Nửa phải hàng header: Aa (chỉ truyện chữ) + TTS + fullscreen (desktop) + bookmark + menu ⋮. */
 @Composable
 @Suppress("MultipleEmitters") // helper emit nhiều node có chủ đích — caller đặt trong scope Column/Row
 private fun HeaderActionsRow(
@@ -250,18 +257,20 @@ private fun HeaderActionsRow(
     fullscreen: Boolean,
     actions: ReaderHeaderActions,
 ) {
-    // "Aa" chữ thay icon TextFields — icon cũ bị tưởng nút translate
-    // (dogfood 260905); a11y giữ label Hiển thị + font đang dùng
-    val displayLabel = stringResource(Res.string.reader_display) + ": " + readerFontLabel(fontKey)
-    IconButton(onClick = actions.onShowDisplay) {
-        Text(
-            "Aa",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.semantics { contentDescription = displayLabel },
-        )
+    if (actions.mediaKind == ChapterMediaKind.NOVEL) {
+        // "Aa" chữ thay icon TextFields — icon cũ bị tưởng nút translate
+        // (dogfood 260905); a11y giữ label Hiển thị + font đang dùng
+        val displayLabel = stringResource(Res.string.reader_display) + ": " + readerFontLabel(fontKey)
+        IconButton(onClick = actions.onShowDisplay) {
+            Text(
+                "Aa",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { contentDescription = displayLabel },
+            )
+        }
     }
-    if (actions.showTts) {
+    if (actions.showTts && actions.mediaKind == ChapterMediaKind.NOVEL) {
         IconButton(onClick = actions.onToggleTts) {
             Icon(
                 Icons.Filled.Headphones,
@@ -300,13 +309,14 @@ private fun HeaderActionsRow(
     )
 }
 
-/** Tên sách + Ch. n mono giữa hàng icon — mobile chừa trống (tên xuống dòng dưới). */
+/** Tên sách + Ch. n / Tập n mono giữa hàng icon — mobile chừa trống (tên xuống dòng dưới). */
 @Composable
 private fun RowScope.ReaderHeaderTitles(
     compact: Boolean,
     idx: Int,
     state: LibraryState,
     onPickChapter: () -> Unit,
+    isVideo: Boolean = false,
 ) {
     if (compact) {
         Spacer(Modifier.weight(1f))
@@ -319,12 +329,12 @@ private fun RowScope.ReaderHeaderTitles(
             modifier = Modifier.weight(1f),
         )
         Text(
-            "Ch. ${idx + 1}",
+            if (isVideo) "Tập ${idx + 1}" else "Ch. ${idx + 1}",
             fontFamily = MonoFont(),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             // Nhãn trông như dropdown nhưng không phản hồi (dogfood 260906) —
-            // giờ thật sự mở dialog chọn chương
+            // giờ thật sự mở dialog chọn chương/tập
             modifier =
             Modifier
                 .clickable(onClick = onPickChapter)
@@ -333,7 +343,7 @@ private fun RowScope.ReaderHeaderTitles(
     }
 }
 
-/** Menu ⋮: fullscreen (mobile), tải lại chương, thêm rule lọc rác, sửa/xem chương. */
+/** Menu ⋮: fullscreen (mobile), tải lại chương/tập, thêm rule lọc rác (truyện chữ), sửa/xem chương (truyện chữ). */
 @Composable
 private fun ReaderHeaderMenu(
     expanded: Boolean,
@@ -344,6 +354,8 @@ private fun ReaderHeaderMenu(
     editMode: Boolean,
     actions: ReaderHeaderActions,
 ) {
+    val isVideo = actions.mediaKind == ChapterMediaKind.VIDEO
+    val isNovel = actions.mediaKind == ChapterMediaKind.NOVEL
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (compact) {
             DropdownMenuItem(
@@ -355,27 +367,29 @@ private fun ReaderHeaderMenu(
             )
         }
         DropdownMenuItem(
-            text = { Text(stringResource(Res.string.cd_redownload_chapter)) },
+            text = { Text(stringResource(if (isVideo) Res.string.cd_redownload_episode else Res.string.cd_redownload_chapter)) },
             onClick = {
                 onDismiss()
                 state.redownloadChapter(idx)
             },
             enabled = !state.busy,
         )
-        DropdownMenuItem(
-            text = { Text(stringResource(Res.string.cd_add_filter_rule)) },
-            onClick = {
-                onDismiss()
-                actions.onAddRule()
-            },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(if (editMode) Res.string.cd_view else Res.string.cd_edit_chapter)) },
-            onClick = {
-                onDismiss()
-                actions.onToggleEdit()
-            },
-        )
+        if (isNovel) {
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.cd_add_filter_rule)) },
+                onClick = {
+                    onDismiss()
+                    actions.onAddRule()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(if (editMode) Res.string.cd_view else Res.string.cd_edit_chapter)) },
+                onClick = {
+                    onDismiss()
+                    actions.onToggleEdit()
+                },
+            )
+        }
     }
 }
 
@@ -653,6 +667,7 @@ internal fun ReaderBottomBar(
     state: LibraryState,
     chapterTitle: String,
     onPickChapter: () -> Unit,
+    isVideo: Boolean = false,
 ) {
     BoxWithConstraints {
         val compact = maxWidth < 600.dp
@@ -672,29 +687,36 @@ internal fun ReaderBottomBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = { state.changeChapter(-1) }, enabled = idx > 0) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(Res.string.cd_prev_chapter))
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = stringResource(if (isVideo) Res.string.cd_prev_episode else Res.string.cd_prev_chapter),
+                    )
                 }
                 Text(
-                    "${idx + 1}/$total",
+                    if (isVideo) "Tập ${idx + 1}/$total" else "${idx + 1}/$total",
                     fontFamily = MonoFont(),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).clickable(onClick = onPickChapter),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
                 IconButton(onClick = { state.changeChapter(1) }, enabled = idx < total - 1) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(Res.string.cd_next_chapter))
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = stringResource(if (isVideo) Res.string.cd_next_episode else Res.string.cd_next_chapter),
+                    )
                 }
             }
         }
     }
 }
 
-/** Dialog chọn chương kiểu TOC — tap chương để nhảy tới, chương hiện tại bôi teal. */
+/** Dialog chọn chương / tập phim kiểu TOC — tap để nhảy tới, mục hiện tại bôi teal. */
 @Composable
 private fun ChapterPickerDialog(
     book: dev.haipham22.leechtext.models.Properties,
     idx: Int,
+    isVideo: Boolean = false,
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -710,13 +732,13 @@ private fun ChapterPickerDialog(
             }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.book_chapter_list)) },
+        title = { Text(stringResource(if (isVideo) Res.string.book_episode_list else Res.string.book_chapter_list)) },
         text = {
             androidx.compose.foundation.layout.Column {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text(stringResource(Res.string.book_search_chapters)) },
+                    placeholder = { Text(stringResource(if (isVideo) Res.string.book_search_episodes else Res.string.book_search_chapters)) },
                     singleLine = true,
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -734,7 +756,7 @@ private fun ChapterPickerDialog(
                         val current = i == idx
                         Text(
                             chapters[i].chapName
-                                ?: stringResource(Res.string.chapter_default_name, i + 1),
+                                ?: stringResource(if (isVideo) Res.string.episode_default_name else Res.string.chapter_default_name, i + 1),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (current) {
@@ -779,7 +801,7 @@ internal data class ReaderDialogVisibility(
     val onBookmarkSaved: () -> Unit = {},
 )
 
-/** Cụm popup của reader: rules lọc rác + Hiển thị + chọn chương. */
+/** Cụm popup của reader: rules lọc rác + Hiển thị + chọn chương/tập phim. */
 @Composable
 internal fun ReaderDialogs(
     state: LibraryState,
@@ -789,6 +811,7 @@ internal fun ReaderDialogs(
     controls: ReaderDisplayControls,
     onRulesChange: (List<dev.haipham22.leechtext.models.Trash>) -> Unit,
     visibility: ReaderDialogVisibility,
+    isVideo: Boolean = false,
 ) {
     // ── Popup CRUD rules lọc rác — thêm/sửa/xóa/bật-tắt, áp ngay ──
     if (visibility.showAddRule) {
@@ -815,11 +838,12 @@ internal fun ReaderDialogs(
         )
     }
 
-    // ── Dialog chọn chương kiểu Kindle TOC ──
+    // ── Dialog chọn chương / tập phim kiểu Kindle TOC ──
     if (visibility.showChapterPicker) {
         ChapterPickerDialog(
             book = book,
             idx = idx,
+            isVideo = isVideo,
             onPick = {
                 visibility.onDismissPicker()
                 state.openChapter(it)

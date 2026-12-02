@@ -17,12 +17,38 @@ object CookiesUtils {
         url: String,
         cookies: String,
     ) {
-        monitorLock(this) { parseKey(url)?.let { COOKIES[it] = cookies } }
+        monitorLock(this) {
+            val host = parseKey(url) ?: return@monitorLock
+            val merged = LinkedHashMap<String, String>()
+            COOKIES[host]?.let { parseCookiePairs(it, merged) }
+            parseCookiePairs(cookies, merged)
+            if (merged.isNotEmpty()) {
+                COOKIES[host] = merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            }
+        }
     }
 
     fun remove(url: String) {
         monitorLock(this) { parseKey(url)?.let { COOKIES.remove(it) } }
     }
+
+    private fun parseCookiePairs(
+        raw: String,
+        target: MutableMap<String, String>,
+    ) {
+        for (part in raw.split(';')) {
+            val trimmed = part.trim()
+            val eq = trimmed.indexOf('=')
+            if (eq <= 0) continue
+            val name = trimmed.substring(0, eq).trim()
+            val value = trimmed.substring(eq + 1).trim()
+            if (name.lowercase() in COOKIE_ATTRIBUTES) continue
+            target[name] = value
+        }
+    }
+
+    private val COOKIE_ATTRIBUTES =
+        setOf("path", "domain", "expires", "max-age", "samesite", "secure", "httponly", "priority")
 
     private fun parseKey(url: String): String? = HOST_REGEX.find(url)?.groupValues?.get(1)
 }

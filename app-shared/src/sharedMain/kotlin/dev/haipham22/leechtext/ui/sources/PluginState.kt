@@ -218,7 +218,7 @@ class PluginState(
         if (!fetchedOnce && !loading) refresh()
     }
 
-    /** Tải lại danh sách repo + trạng thái đã cài. */
+    /** Tải lại danh sách repo (mặc định + các kho repo đã thêm như vbookext.me) + trạng thái đã cài. */
     fun refresh() = scope.launch {
         loading = true
         message = null
@@ -226,12 +226,29 @@ class PluginState(
             pluginManager.awaitInitialization()
             // Installed = disk-local → set ngay, không chờ network (tab Nguồn khỏi trắng)
             installed = pluginManager.list()
-            // Blocking HTTP (fetch repo) — chạy IO, không đứng main thread
-            val exts = withContext(IoDispatcher) { service.getAvailablePlugins() }
+            // Blocking HTTP (fetch tất cả kho repo đã bật) — chạy IO, không đứng main thread
+            val exts =
+                withContext(IoDispatcher) {
+                    val savedRepos = repositoryManager.repositoryList()
+                    repos = savedRepos
+                    val repoUrls =
+                        (
+                            listOf(dev.haipham22.leechtext.plugin.vbook.VBookRepositoryClient.getDefaultRegistryUrl()) +
+                                savedRepos.filter { it.isEnabled }.mapNotNull { it.link?.takeIf { u -> u.isNotBlank() } }
+                            ).distinct()
+                    val all = ArrayList<VBookExtensionEntity>()
+                    for (repoUrl in repoUrls) {
+                        runCatching { service.getAvailablePlugins(repoUrl) }
+                            .onSuccess { all.addAll(it) }
+                            .onFailure { log.add("[PluginState] Failed to fetch repo $repoUrl: ${it.message}") }
+                    }
+                    all
+                }
             installed = pluginManager.list()
-            extensions = exts
-            if (exts.isNotEmpty()) service.saveCachedExtensions(exts)
-            if (exts.isEmpty() && extensions.isEmpty()) {
+            if (exts.isNotEmpty()) {
+                extensions = exts
+                service.saveCachedExtensions(exts)
+            } else if (extensions.isEmpty()) {
                 message = UiText.Res(Res.string.plugins_fetch_failed, tone = UiText.Tone.ERROR)
             }
             fetchedOnce = true
@@ -384,12 +401,10 @@ class PluginState(
         message = UiText.Res(Res.string.plugins_uninstalled, listOf(plugin.name ?: ""))
     }
 
-    /** Thêm repo nguồn — lưu repository.json, list plugin lấy lại từ default + repo mới. */
+    /** Thêm repo nguồn — lưu repository.json, tải ngay danh sách plugin từ default + repo mới. */
     fun addRepo() = scope.launch {
         val url = newRepoUrl.trim()
         if (url.isEmpty()) return@launch
-        // ponytail: getAvailablePlugins() mặc định chỉ default registry — repo mới được
-        // PluginUpdate dùng ở lần check sau; mở rộng fetch theo repo khi cần duyệt ngay
         val ok =
             withContext(IoDispatcher) {
                 repositoryManager.add(url)
@@ -401,6 +416,7 @@ class PluginState(
                 }
             newRepoUrl = ""
             message = UiText.Res(Res.string.plugins_repo_added, listOf(url), UiText.Tone.SUCCESS)
+            refresh()
         } else {
             message = UiText.Res(Res.string.plugins_repo_invalid, listOf(url), UiText.Tone.ERROR)
         }
@@ -412,6 +428,7 @@ class PluginState(
             repos = repositoryManager.repositoryList()
         }
         message = UiText.Res(Res.string.plugins_repo_removed)
+        refresh()
     }
 
     /** Kiểm tra site còn sống — HEAD request, timeout 5s. Kết quả vào message. */

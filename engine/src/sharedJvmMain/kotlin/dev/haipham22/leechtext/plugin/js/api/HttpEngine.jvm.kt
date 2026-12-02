@@ -31,14 +31,15 @@ internal actual fun httpExecute(
     val body =
         spec.body?.toRequestBody(
             (spec.bodyContentType ?: "application/octet-stream").toMediaType(),
-        )
-
-    val request =
-        if (body != null) {
-            builder.method(spec.method, body).build()
+        ) ?: if (spec.method in setOf("POST", "PUT", "PATCH")) {
+            ByteArray(0).toRequestBody(
+                (spec.bodyContentType ?: "application/x-www-form-urlencoded").toMediaType(),
+            )
         } else {
-            builder.method(spec.method, null).build()
+            null
         }
+
+    val request = builder.method(spec.method, body).build()
 
     CLIENT.newCall(request).execute().use { response: Response ->
         val headers = HashMap<String, String>()

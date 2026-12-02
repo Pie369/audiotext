@@ -438,4 +438,21 @@
     <string name="backup_export_done">Đã sao lưu %1$d truyện, %2$d plugin → %3$s</string>
     <string name="backup_import_done">Đã khôi phục %1$d truyện, %2$d plugin</string>
     <string name="backup_failed">Lỗi sao lưu/khôi phục: %1$s</string>
+
+    <!-- Nhãn riêng cho nguồn Phim / Video -->
+    <string name="action_watch">Xem phim</string>
+    <string name="book_episode_list">Tập phim</string>
+    <string name="episodes_count">%1$d tập</string>
+    <string name="episode_default_name">Tập %1$d</string>
+    <string name="addbook_view_episodes">Xem danh sách tập</string>
+    <string name="addbook_episodes_title">Tập phim (%1$d)</string>
+    <string name="lib_loading_episodes">Đang tải danh sách tập…</string>
+    <string name="book_search_episodes">Tìm tập phim</string>
+    <string name="watch_resume">Xem tiếp — Tập %1$d</string>
+    <string name="cd_prev_episode">Tập trước</string>
+    <string name="cd_next_episode">Tập sau</string>
+    <string name="lib_watching_badge">Đang xem %1$d/%2$d</string>
+    <string name="book_check_new_episodes">Kiểm tra tập mới</string>
+    <string name="addbook_episode_empty">Tập phim trống hoặc không tải được</string>
+    <string name="cd_redownload_episode">Tải lại tập phim</string>
 </resources>

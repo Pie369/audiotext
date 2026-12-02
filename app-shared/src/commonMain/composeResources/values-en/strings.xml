@@ -438,4 +438,21 @@
     <string name="backup_export_done">Backed up %1$d books, %2$d plugins → %3$s</string>
     <string name="backup_import_done">Restored %1$d books, %2$d plugins</string>
     <string name="backup_failed">Backup/restore failed: %1$s</string>
+
+    <!-- Video / Movie labels -->
+    <string name="action_watch">Watch</string>
+    <string name="book_episode_list">Episodes</string>
+    <string name="episodes_count">%1$d episodes</string>
+    <string name="episode_default_name">Episode %1$d</string>
+    <string name="addbook_view_episodes">View episode list</string>
+    <string name="addbook_episodes_title">Episodes (%1$d)</string>
+    <string name="lib_loading_episodes">Loading episode list…</string>
+    <string name="book_search_episodes">Search episodes</string>
+    <string name="watch_resume">Resume — Ep. %1$d</string>
+    <string name="cd_prev_episode">Previous episode</string>
+    <string name="cd_next_episode">Next episode</string>
+    <string name="lib_watching_badge">Watching %1$d/%2$d</string>
+    <string name="book_check_new_episodes">Check for new episodes</string>
+    <string name="addbook_episode_empty">Episode is empty or failed to load</string>
+    <string name="cd_redownload_episode">Reload episode</string>
 </resources>

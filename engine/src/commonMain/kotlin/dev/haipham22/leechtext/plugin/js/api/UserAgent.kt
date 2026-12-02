@@ -30,5 +30,21 @@ class UserAgent {
         fun desktop(): String = DESKTOP_UA
 
         fun mobile(): String = MOBILE_UA
+
+        fun chrome(): String = DESKTOP_UA
+
+        fun system(): String = DESKTOP_UA
     }
+
+    fun android(): String = ANDROID_UA
+
+    fun iOS(): String = IOS_UA
+
+    fun desktop(): String = DESKTOP_UA
+
+    fun mobile(): String = MOBILE_UA
+
+    fun chrome(): String = DESKTOP_UA
+
+    fun system(): String = DESKTOP_UA
 }

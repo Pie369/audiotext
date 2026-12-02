@@ -57,6 +57,9 @@ class PageLoader private constructor(
                     loaderType = getLoaderType()
                     this.baseUrl = baseUrl
                     targetUrl = url
+                    if (!plugin.source.isNullOrEmpty()) pluginSource = plugin.source
+                    if (!plugin.config.isNullOrEmpty()) pluginConfig = plugin.config
+                    if (!plugin.extraScripts.isNullOrEmpty()) extraScripts = plugin.extraScripts
                 }
 
             // Execute plugin script trong sandbox

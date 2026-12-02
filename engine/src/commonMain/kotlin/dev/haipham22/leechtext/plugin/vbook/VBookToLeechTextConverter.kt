@@ -36,22 +36,30 @@ class VBookToLeechTextConverter {
                 uuid = generateUuid(vbookPlugin.name, vbookPlugin.version),
             )
 
-        // Inline script contents (immutable view — converter không đụng map gốc)
+        // Inline script contents — ưu tiên mapping khai báo trong plugin.json `script` (vd "toc": "list.js" hoặc tắt "page")
         val contents: Map<String, String> = vbookPlugin.scriptContents
-        contents["chap"]?.let { entity.chapGetter = it }
-        contents["toc"]?.let { entity.tocGetter = it }
-        contents["detail"]?.let { entity.detailGetter = it }
-        contents["page"]?.let { entity.pageGetter = it }
-        contents["gen"]?.let { entity.genGetter = it }
-        contents["search"]?.let { entity.searchGetter = it }
-        contents["home"]?.let { entity.homeGetter = it }
-        contents["genre"]?.let { entity.genreGetter = it }
-        contents["tab"]?.let { entity.tabGetter = it }
-        contents["gen"]?.let { entity.genGetter = it }
+        val declared: Map<String, String> = vbookPlugin.scripts
+        fun resolveScript(key: String): String? {
+            val mapped = declared[key]?.removePrefix("src/")?.removeSuffix(".js")
+            if (mapped != null) return contents[mapped]
+            // Nếu plugin.json có mục script mà cố tình không khai báo "page" → không tự nạp file page.js dư
+            if (key == "page" && declared.isNotEmpty()) return null
+            return contents[key]
+        }
+        resolveScript("chap")?.let { entity.chapGetter = it }
+        resolveScript("toc")?.let { entity.tocGetter = it }
+        resolveScript("detail")?.let { entity.detailGetter = it }
+        resolveScript("page")?.let { entity.pageGetter = it }
+        resolveScript("gen")?.let { entity.genGetter = it }
+        resolveScript("search")?.let { entity.searchGetter = it }
+        resolveScript("home")?.let { entity.homeGetter = it }
+        resolveScript("genre")?.let { entity.genreGetter = it }
+        resolveScript("tab")?.let { entity.tabGetter = it }
+        resolveScript("track")?.let { entity.trackGetter = it }
 
         entity.tag = vbookPlugin.tag
         entity.priority = vbookPlugin.priority ?: 0
-        // Toàn bộ src/*.js → load() trong sandbox resolve in-memory (config.js, helper...)
+        // Toàn bộ src/**/*.js → load() trong sandbox resolve in-memory (config.js, helper...)
         entity.extraScripts = vbookPlugin.scriptContents.entries.associate { (k, v) -> "$k.js" to v }
 
         // Config: key → value (sandbox inject) + spec cho UI cấu hình.

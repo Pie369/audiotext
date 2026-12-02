@@ -60,7 +60,7 @@ class Http(
     fun headers(headers: Any?): Http {
         if (headers is Map<*, *>) {
             for ((k, v) in headers) {
-                if (k is String && v is String) this.headers[k] = v
+                if (k is CharSequence && v != null) this.headers[k.toString()] = v.toString()
             }
         }
         return this
@@ -87,7 +87,7 @@ class Http(
         if (params is Map<*, *>) {
             val form = ArrayList<Pair<String, String>>()
             for ((k, v) in params) {
-                if (k is String) form.add(k to (v?.toString() ?: ""))
+                if (k is CharSequence) form.add(k.toString() to (v?.toString() ?: ""))
             }
             applyForm(form)
         }
@@ -110,6 +110,7 @@ class Http(
         requestBody = encoded.encodeToByteArray()
         bodyContentType = "application/x-www-form-urlencoded"
         invalidate()
+        return
     }
 
     fun form(data: Any?): Http = params(data)
@@ -119,7 +120,7 @@ class Http(
             val current = url ?: return this
             val pairs =
                 params.entries.mapNotNull { (k, v) ->
-                    if (k is String) "$k=${urlFormEncode((v?.toString() ?: "").encodeToByteArray())}" else null
+                    if (k is CharSequence) "${k.toString()}=${urlFormEncode((v?.toString() ?: "").encodeToByteArray())}" else null
                 }
             if (pairs.isNotEmpty()) {
                 url = current + (if (current.contains("?")) "&" else "?") + pairs.joinToString("&")
@@ -201,11 +202,24 @@ class Http(
         ""
     }
 
+    /** Alias vBook Extension API cho string(). */
+    fun text(): String = string()
+
     fun bytes(): ByteArray = try {
         cachedBody()
     } catch (e: Exception) {
         log.add("Failed to get response bytes: ${e.message}")
         ByteArray(0)
+    }
+
+    /** vBook Extension API: mã hóa body bytes thành Base64 (dùng cho plugin ảnh DRM). */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    fun base64(): String = try {
+        val raw = cachedBody()
+        if (raw.isEmpty()) "" else kotlin.io.encoding.Base64.encode(raw)
+    } catch (e: Exception) {
+        log.add("Failed to base64 encode response body: ${e.message}")
+        ""
     }
 
     /** Fetch + parse JSON; HTML response được wrap {chap_list, status} (giữ bản gốc). */
@@ -235,13 +249,16 @@ class Http(
     fun statusCode(): Int = try {
         executedResult().code
     } catch (e: Exception) {
+        log.add("[Http.statusCode()] Failed (${e::class.simpleName}): ${e.message}")
         -1
     }
 
     /** vBook API compat: response.status (property getter trên Rhino). */
     fun getStatus(): Int = statusCode()
 
-    fun ok(): Boolean = statusCode() in 200..399
+    /** vBook API compat: response.ok là boolean property (`if (response.ok)`). */
+    val ok: Boolean
+        get() = statusCode() in 200..399
 
     fun statusMessage(): String = try {
         executedResult().message
@@ -320,12 +337,20 @@ class Http(
             log.add("[Http.execute()] Executing request: $method $url")
 
             val allHeaders = LinkedHashMap(headers)
-            if (!allHeaders.containsKey("User-Agent")) {
+            if (allHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
                 allHeaders["User-Agent"] = EngineConfig.USER_AGENT
             }
             if (syncCookie) {
-                val cookies = CookiesUtils.getCookies(url)
-                if (!cookies.isNullOrEmpty()) allHeaders["Cookie"] = cookies
+                val stored = CookiesUtils.getCookies(url)
+                if (!stored.isNullOrEmpty()) {
+                    val existingKey = allHeaders.keys.firstOrNull { it.equals("Cookie", ignoreCase = true) }
+                    if (existingKey == null) {
+                        allHeaders["Cookie"] = stored
+                    } else {
+                        val explicit = allHeaders[existingKey].orEmpty().trim()
+                        allHeaders[existingKey] = if (explicit.isEmpty()) stored else "$stored; $explicit"
+                    }
+                }
             }
 
             val result =
@@ -341,7 +366,9 @@ class Http(
                 )
 
             if (syncCookie) {
-                val setCookie = result.headers["Set-Cookie"]
+                val setCookie =
+                    result.headers["Set-Cookie"]
+                        ?: result.headers.entries.firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }?.value
                 if (!setCookie.isNullOrEmpty()) {
                     CookiesUtils.put(url, setCookie)
                 }

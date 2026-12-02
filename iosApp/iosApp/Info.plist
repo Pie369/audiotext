@@ -32,6 +32,15 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>vlc-x-callback</string>
+		<string>vlc</string>
+		<string>infuse</string>
+		<string>nplayer-http</string>
+		<string>nplayer-https</string>
+		<string>outplayer</string>
+	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

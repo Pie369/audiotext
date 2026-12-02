@@ -70,10 +70,15 @@ object RegexSecurityValidator {
             }
         }
 
-        // Check quantifier nesting quá mức
-        val nestedQuantifierCount =
+        // Chặn quantifier chồng liên tiếp kiểu `++`, `**`, `+*`, `*+` (không tính lazy `+?`, `*?`, `??`)
+        if (Regex("""[+*]\s*[+*]""").containsMatchIn(regex)) {
+            throw SecurityValidationException("Regex pattern contains nested quantifiers: $regex")
+        }
+
+        // Check tổng quantifier quá mức (cho phép regex nhiều domain hợp lệ của vBook như Truyện QQ)
+        val totalQuantifierCount =
             regex.count { it == '+' || it == '*' || it == '?' || it == '{' }
-        if (nestedQuantifierCount > 10) {
+        if (totalQuantifierCount > 40) {
             throw SecurityValidationException("Regex pattern contains excessive quantifiers: $regex")
         }
 

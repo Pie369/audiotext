@@ -37,14 +37,20 @@ import androidx.compose.ui.unit.dp
 import dev.haipham22.leechtext.models.Properties
 import dev.haipham22.leechtext.resources.Res
 import dev.haipham22.leechtext.resources.action_read
+import dev.haipham22.leechtext.resources.action_watch
 import dev.haipham22.leechtext.resources.addbook_chapters_title
+import dev.haipham22.leechtext.resources.addbook_episodes_title
 import dev.haipham22.leechtext.resources.addbook_loading_toc
+import dev.haipham22.leechtext.resources.addbook_view_episodes
 import dev.haipham22.leechtext.resources.addbook_view_toc
 import dev.haipham22.leechtext.resources.book_completed
 import dev.haipham22.leechtext.resources.book_ongoing
 import dev.haipham22.leechtext.resources.cd_change_cover
 import dev.haipham22.leechtext.resources.chapter_default_name
 import dev.haipham22.leechtext.resources.chapters_count
+import dev.haipham22.leechtext.resources.episode_default_name
+import dev.haipham22.leechtext.resources.episodes_count
+import dev.haipham22.leechtext.resources.lib_loading_episodes
 import dev.haipham22.leechtext.ui.components.atoms.CoverImage
 import dev.haipham22.leechtext.ui.reader.toParagraphs
 import dev.haipham22.leechtext.ui.theme.MonoFont
@@ -67,15 +73,17 @@ data class BookDetailBodyOptions(
     val chapterCountVisible: Boolean = true,
     // Giới thiệu: Thư viện full, Preview giới hạn 4 dòng
     val introMaxLines: Int = Int.MAX_VALUE,
-    // Icon trước label nút Đọc (Thư viện có, Preview không)
+    // Icon trước label nút Đọc/Xem phim (Thư viện có, Preview không)
     val readIcon: (@Composable () -> Unit)? = null,
+    // Nguồn video/phim: dùng nhãn "Xem phim" / "tập" thay cho "Đọc" / "chương"
+    val isVideo: Boolean = false,
 )
 
 /** Slot nội dung caller inject — gom nhóm giảm số param (S107). */
 data class BookDetailBodySlots(
     // ngay dưới meta (Thư viện: progress khi đang tải)
     val headerContent: @Composable (ColumnScope.() -> Unit) = {},
-    // các nút cạnh "Đọc" trong 1 Row (Thư viện: "Chương"; Preview: "Thêm vào" + "Tải full")
+    // các nút cạnh "Đọc"/"Xem phim" trong 1 Row (Thư viện: "Chương"/"Tập phim"; Preview: "Thêm vào" + "Tải full")
     val secondaryActions: @Composable (RowScope.() -> Unit) = {},
     // hàng dưới action row, trên giới thiệu (Thư viện: nút Tải chương + chip tiếp-tục-tải)
     val belowActionsContent: @Composable (ColumnScope.() -> Unit) = {},
@@ -101,6 +109,7 @@ fun BookDetailBody(
             showOngoingChip = options.showOngoingChip,
             onChangeCover = options.onChangeCover,
             chapterCountVisible = options.chapterCountVisible,
+            isVideo = options.isVideo,
             log = log,
         )
 
@@ -118,7 +127,11 @@ fun BookDetailBody(
             ) {
                 options.readIcon?.invoke()
                 if (options.readIcon != null) Spacer(Modifier.width(4.dp))
-                Text(stringResource(Res.string.action_read), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    stringResource(if (options.isVideo) Res.string.action_watch else Res.string.action_read),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             slots.secondaryActions(this)
         }
@@ -138,6 +151,7 @@ private fun BookCoverMetaRow(
     showOngoingChip: Boolean,
     onChangeCover: (() -> Unit)?,
     chapterCountVisible: Boolean,
+    isVideo: Boolean,
     log: dev.haipham22.leechtext.log.EngineLogger,
 ) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -200,7 +214,7 @@ private fun BookCoverMetaRow(
             }
             if (chapterCountVisible) {
                 Text(
-                    stringResource(Res.string.chapters_count, book.size),
+                    stringResource(if (isVideo) Res.string.episodes_count else Res.string.chapters_count, book.size),
                     fontFamily = MonoFont(),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -243,8 +257,8 @@ private fun BookIntroText(
 }
 
 /**
- * TOC inline cho preview: chưa load → nút "Xem danh sách chương" (fetch khi bấm);
- * đã load → tiêu đề + list lazy, click chương → callback. State-free — caller
+ * TOC inline cho preview: chưa load → nút "Xem danh sách chương"/"Xem danh sách tập" (fetch khi bấm);
+ * đã load → tiêu đề + list lazy, click chương/tập → callback. State-free — caller
  * truyền cờ + callback (AddBookState ở preview).
  */
 @Composable
@@ -256,6 +270,7 @@ fun InlineChapterToc(
     onLoad: () -> Unit,
     onChapterClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    isVideo: Boolean = false,
 ) {
     if (!loaded) {
         OutlinedButton(
@@ -264,16 +279,17 @@ fun InlineChapterToc(
             modifier = modifier.fillMaxWidth(),
         ) {
             Text(
-                if (loading) {
-                    stringResource(Res.string.addbook_loading_toc)
-                } else {
-                    stringResource(Res.string.addbook_view_toc)
+                when {
+                    loading && isVideo -> stringResource(Res.string.lib_loading_episodes)
+                    loading -> stringResource(Res.string.addbook_loading_toc)
+                    isVideo -> stringResource(Res.string.addbook_view_episodes)
+                    else -> stringResource(Res.string.addbook_view_toc)
                 },
             )
         }
     } else {
         Text(
-            stringResource(Res.string.addbook_chapters_title, chapters.size),
+            stringResource(if (isVideo) Res.string.addbook_episodes_title else Res.string.addbook_chapters_title, chapters.size),
             style = MaterialTheme.typography.titleSmall,
         )
         LazyColumn(modifier.fillMaxWidth()) {
@@ -288,14 +304,14 @@ fun InlineChapterToc(
                 ) {
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        "Ch. ${i + 1}",
+                        if (isVideo) "Tập ${i + 1}" else "Ch. ${i + 1}",
                         fontFamily = MonoFont(),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        ch.chapName ?: stringResource(Res.string.chapter_default_name, i + 1),
+                        ch.chapName ?: stringResource(if (isVideo) Res.string.episode_default_name else Res.string.chapter_default_name, i + 1),
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

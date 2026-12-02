@@ -77,6 +77,7 @@ import dev.haipham22.leechtext.resources.action_search
 import dev.haipham22.leechtext.resources.addbook_add_to_library
 import dev.haipham22.leechtext.resources.addbook_chapter_empty
 import dev.haipham22.leechtext.resources.addbook_download_full
+import dev.haipham22.leechtext.resources.addbook_episode_empty
 import dev.haipham22.leechtext.resources.addbook_in_library
 import dev.haipham22.leechtext.resources.addbook_loading_info
 import dev.haipham22.leechtext.resources.cat_audio
@@ -84,7 +85,9 @@ import dev.haipham22.leechtext.resources.cat_other
 import dev.haipham22.leechtext.resources.cd_add_repo
 import dev.haipham22.leechtext.resources.cd_global_search
 import dev.haipham22.leechtext.resources.cd_next_chapter
+import dev.haipham22.leechtext.resources.cd_next_episode
 import dev.haipham22.leechtext.resources.cd_prev_chapter
+import dev.haipham22.leechtext.resources.cd_prev_episode
 import dev.haipham22.leechtext.resources.cd_refresh
 import dev.haipham22.leechtext.resources.error_prefix
 import dev.haipham22.leechtext.resources.lang_name_en
@@ -1576,10 +1579,13 @@ private fun PreviewBookContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // "Đọc": sách đã trong thư viện → mở đúng vị trí lastread.txt như màn Thư viện;
-    // chưa → fetch-on-demand chương đầu như cũ.
+    // "Đọc"/"Xem phim": sách đã trong thư viện → mở đúng vị trí lastread.txt như màn Thư viện;
+    // chưa → fetch-on-demand chương/tập đầu như cũ.
     var lastRead by remember(p.url) { mutableStateOf<Int?>(null) }
     androidx.compose.runtime.LaunchedEffect(p.url, state.inLibrary) { lastRead = state.lastReadIndex() }
+    val isVideo = remember(p.url, url) {
+        (p.url ?: url).let { state.pluginManager.get(it)?.group == "video" }
+    }
 
     var showPick by remember { mutableStateOf(false) }
     BookDetailBody(
@@ -1590,6 +1596,7 @@ private fun PreviewBookContent(
             readEnabled = !state.fetchingChapter,
             chapterCountVisible = state.chaptersLoaded,
             introMaxLines = 4,
+            isVideo = isVideo,
         ),
         modifier = modifier,
         log = state.log,
@@ -1611,32 +1618,35 @@ private fun PreviewBookContent(
                         maxLines = 1,
                     )
                 }
-                OutlinedButton(
-                    onClick = {
-                        // TOC đã có → dialog chọn chương lẻ (N2, default all); chưa → fetch TOC
-                        // rồi mở dialog (dialog tự hiện khi chapList populate)
-                        if (state.chaptersLoaded && !p.chapList.isNullOrEmpty()) {
-                            showPick = true
-                        } else {
-                            state.loadChapterList()
-                            showPick = true
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                ) { Text(stringResource(Res.string.addbook_download_full)) }
+                if (!isVideo) {
+                    OutlinedButton(
+                        onClick = {
+                            // TOC đã có → dialog chọn chương lẻ (N2, default all); chưa → fetch TOC
+                            // rồi mở dialog (dialog tự hiện khi chapList populate)
+                            if (state.chaptersLoaded && !p.chapList.isNullOrEmpty()) {
+                                showPick = true
+                            } else {
+                                state.loadChapterList()
+                                showPick = true
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text(stringResource(Res.string.addbook_download_full)) }
+                }
             },
             trailingContent = {
                 state.message?.let {
                     Text(it.asString(), style = MaterialTheme.typography.bodySmall)
                 }
 
-                // ── Danh sách chương — lấy TOC khi bấm, render lazy theo scroll ──
+                // ── Danh sách chương / tập phim — lấy TOC khi bấm, render lazy theo scroll ──
                 InlineChapterToc(
                     chapters = p.chapList.orEmpty(),
                     loaded = state.chaptersLoaded,
                     loading = state.loadingChapters,
                     onLoad = { state.loadChapterList() },
                     onChapterClick = { state.openPreviewChapter(it) },
+                    isVideo = isVideo,
                 )
             },
         ),
@@ -1656,11 +1666,20 @@ private fun PreviewBookContent(
     }
 }
 
-/** Reader: top bar prev/next + nội dung scroll. Không lưu lastread/raw. */
+/** Reader / Player: top bar prev/next + nội dung scroll. Không lưu lastread/raw. */
 @Composable
 private fun PreviewChapterReader(state: AddBookState) {
     val idx = state.previewIndex ?: return
     val chapters = state.properties?.chapList.orEmpty()
+    val plugin = remember(state.properties?.url) { state.properties?.url?.let { state.pluginManager.get(it) } }
+    val pluginGroup = plugin?.group
+    val mediaKind = remember(state.previewText, pluginGroup) {
+        dev.haipham22.leechtext.ui.reader.detectChapterMediaKind(state.previewText, pluginGroup)
+    }
+    val isVideo = mediaKind == dev.haipham22.leechtext.ui.reader.ChapterMediaKind.VIDEO
+    val refererOrigin = remember(state.properties?.url, plugin?.source) {
+        dev.haipham22.leechtext.ui.reader.originRefererFor(plugin?.source ?: state.properties?.url)
+    }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
@@ -1674,7 +1693,7 @@ private fun PreviewChapterReader(state: AddBookState) {
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Ch. ${idx + 1}/${chapters.size}",
+                    if (isVideo) "Tập ${idx + 1}/${chapters.size}" else "Ch. ${idx + 1}/${chapters.size}",
                     fontFamily = MonoFont(),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1692,7 +1711,7 @@ private fun PreviewChapterReader(state: AddBookState) {
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = stringResource(Res.string.cd_prev_chapter),
+                    contentDescription = stringResource(if (isVideo) Res.string.cd_prev_episode else Res.string.cd_prev_chapter),
                 )
             }
             IconButton(
@@ -1701,15 +1720,11 @@ private fun PreviewChapterReader(state: AddBookState) {
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = stringResource(Res.string.cd_next_chapter),
+                    contentDescription = stringResource(if (isVideo) Res.string.cd_next_episode else Res.string.cd_next_chapter),
                 )
             }
         }
         if (state.fetchingChapter) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val pluginGroup = remember(state.properties?.url) { state.properties?.url?.let { state.pluginManager.get(it)?.group } }
-        val mediaKind = remember(state.previewText, pluginGroup) {
-            dev.haipham22.leechtext.ui.reader.detectChapterMediaKind(state.previewText, pluginGroup)
-        }
         val comicImages = remember(state.previewText, mediaKind) {
             if (mediaKind == dev.haipham22.leechtext.ui.reader.ChapterMediaKind.COMIC) {
                 dev.haipham22.leechtext.ui.reader.extractComicImageUrls(state.previewText)
@@ -1731,6 +1746,11 @@ private fun PreviewChapterReader(state: AddBookState) {
                     imageUrls = comicImages,
                     log = state.log,
                     listState = comicListState,
+                    refererOrigin = refererOrigin,
+                    hasPrevChapter = idx > 0,
+                    hasNextChapter = idx < chapters.size - 1,
+                    onPrevChapter = { state.openPreviewChapter((idx - 1).coerceAtLeast(0)) },
+                    onNextChapter = { state.openPreviewChapter((idx + 1).coerceAtMost(chapters.size - 1)) },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
@@ -1739,6 +1759,11 @@ private fun PreviewChapterReader(state: AddBookState) {
                 dev.haipham22.leechtext.ui.reader.VideoChapterView(
                     streams = videoStreams,
                     chapterTitle = chapters.getOrNull(idx)?.chapName ?: "Tập ${idx + 1}",
+                    episodePosition = if (chapters.isNotEmpty()) "Tập ${idx + 1}/${chapters.size}" else null,
+                    hasPrevEpisode = idx > 0,
+                    hasNextEpisode = idx < chapters.size - 1,
+                    onPrevEpisode = { state.openPreviewChapter((idx - 1).coerceAtLeast(0)) },
+                    onNextEpisode = { state.openPreviewChapter((idx + 1).coerceAtMost(chapters.size - 1)) },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
@@ -1756,7 +1781,7 @@ private fun PreviewChapterReader(state: AddBookState) {
                 ) {
                     if (paragraphs.isEmpty() && !state.fetchingChapter) {
                         Text(
-                            stringResource(Res.string.addbook_chapter_empty),
+                            stringResource(if (isVideo) Res.string.addbook_episode_empty else Res.string.addbook_chapter_empty),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

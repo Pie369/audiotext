@@ -13,7 +13,14 @@ object NetworkSecurityValidator {
 
     // Content types được phép cho plugin downloads
     private val ALLOWED_CONTENT_TYPES =
-        arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+        arrayOf(
+            "application/zip",
+            "application/x-zip",
+            "application/x-zip-compressed",
+            "application/octet-stream",
+            "binary/octet-stream",
+            "application/force-download",
+        )
 
     /** Validate URL cho plugin download — enforce HTTPS (trừ localhost). */
     @Throws(SecurityValidationException::class)

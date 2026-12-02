@@ -83,9 +83,16 @@ class PluginZipExtractor(
         // Validate entries chống path traversal (ZIP Slip)
         validateZipEntries(zipFile)
 
-        // Extract plugin.json (metadata)
+        // Hỗ trợ cả plugin.json ở root lẫn bọc trong 1 thư mục gốc (vd myplugin/plugin.json)
+        val entries = ZipIo.entries(zipFile, log)
+        val pluginJsonEntry =
+            entries.firstOrNull { !it.isDirectory && it.name == "plugin.json" }
+                ?: entries.firstOrNull { !it.isDirectory && it.name.endsWith("/plugin.json") && it.name.count { c -> c == '/' } == 1 }
+                ?: throw VBookPluginException("plugin.json not found in ZIP")
+        val rootPrefix = pluginJsonEntry.name.substringBefore("plugin.json")
+
         val pluginJson =
-            extractEntryAsString(zipFile, "plugin.json")
+            extractEntryAsString(zipFile, pluginJsonEntry.name)
                 ?: throw VBookPluginException("plugin.json not found in ZIP")
 
         // Parse plugin.json → entity
@@ -105,22 +112,19 @@ class PluginZipExtractor(
         // Validate regex pattern từ metadata
         entity.regexp?.let { validateRegexPattern(it) }
 
-        // Extract scripts từ src/
-        val scriptContents = extractScripts(zipFile)
+        // Extract scripts từ src/ (hỗ trợ cả file con trong src/lib/...)
+        val scriptContents = extractScripts(zipFile, rootPrefix)
         entity.scriptContents = scriptContents
 
         // Extract icon.png
-        extractIconAsBase64(zipFile)?.let { entity.iconBase64 = it }
+        extractIconAsBase64(zipFile, rootPrefix)?.let { entity.iconBase64 = it }
 
         // Set raw metadata
         entity.rawMetadata = pluginJson
 
-        // Validate required scripts
-        if (!scriptContents.containsKey("chap") &&
-            !scriptContents.containsKey("toc") &&
-            !scriptContents.containsKey("gen")
-        ) {
-            throw VBookPluginException("Plugin must have at least chap.js or toc.js")
+        // Validate required scripts (hỗ trợ cả plugin chỉ có home/detail/gen/toc/chap)
+        if (scriptContents.isEmpty()) {
+            throw VBookPluginException("Plugin must have at least one script in src/")
         }
 
         return entity
@@ -165,7 +169,8 @@ class PluginZipExtractor(
             entity.source = getString(metadata, "source")
             entity.regexp = getString(metadata, "regexp")
             entity.description = getString(metadata, "description")
-            entity.locale = getString(metadata, "locale")
+            // Một số plugin vBook (vd Cứu Truyện) viết nhầm "local" thay vì "locale"
+            entity.locale = getString(metadata, "locale") ?: getString(metadata, "local")
             entity.type = getString(metadata, "type")
             entity.language = getString(metadata, "language")
             entity.priority = getInt(metadata, "priority")
@@ -202,21 +207,23 @@ class PluginZipExtractor(
         throw VBookPluginException("Failed to parse plugin.json", e)
     }
 
-    /** Extract mọi file .js trong src/. */
-    private fun extractScripts(zip: Path): MutableMap<String, String> {
+    /** Extract mọi file .js trong src/ (kể cả thư mục con như src/lib/crypto.js). */
+    private fun extractScripts(
+        zip: Path,
+        rootPrefix: String = "",
+    ): MutableMap<String, String> {
         val scripts = HashMap<String, String>()
-        val scriptPattern = Regex("^src/([^/]+)\\.js$")
+        val srcPrefix = "${rootPrefix}src/"
 
         for (entry in ZipIo.entries(zip, log)) {
-            // Skip directories
             if (entry.isDirectory) continue
-
-            // Match src/*.js
-            val matcher = scriptPattern.matchEntire(entry.name) ?: continue
-            val scriptName = matcher.groupValues[1]
+            if (!entry.name.startsWith(srcPrefix) || !entry.name.endsWith(".js")) continue
+            val relative = entry.name.removePrefix(srcPrefix)
+            if (relative.isEmpty()) continue
+            val scriptKey = relative.removeSuffix(".js")
             val content = extractEntryAsString(zip, entry.name)
             if (content != null) {
-                scripts[scriptName] = content
+                scripts[scriptKey] = content
             }
         }
 
@@ -225,10 +232,14 @@ class PluginZipExtractor(
 
     /** Extract icon.png → base64 data URI. */
     @OptIn(ExperimentalEncodingApi::class)
-    private fun extractIconAsBase64(zip: Path): String? {
+    private fun extractIconAsBase64(
+        zip: Path,
+        rootPrefix: String = "",
+    ): String? {
         return try {
-            if (ZipIo.entries(zip, log).any { it.name == "icon.png" && !it.isDirectory }) {
-                val bytes = ZipIo.readEntry(zip, "icon.png", log) ?: return null
+            val iconEntry = "${rootPrefix}icon.png"
+            if (ZipIo.entries(zip, log).any { it.name == iconEntry && !it.isDirectory }) {
+                val bytes = ZipIo.readEntry(zip, iconEntry, log) ?: return null
                 val base64 = Base64.encode(bytes)
                 "data:image/png;base64,$base64"
             } else {
@@ -247,29 +258,54 @@ class PluginZipExtractor(
         entryName: String,
     ): String? = ZipIo.readEntry(zip, entryName, log)?.decodeToString()
 
+    /** Chuẩn hóa link GitHub `/blob/` thành link raw tải thẳng file .zip (nhiều repo vBook dán link blob). */
+    private fun normalizeDownloadUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        val blobMatch = Regex("""^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$""").matchEntire(trimmed)
+        if (blobMatch != null) {
+            val owner = blobMatch.groupValues[1]
+            val repo = blobMatch.groupValues[2]
+            val rest = blobMatch.groupValues[3].substringBefore("?")
+            return "https://raw.githubusercontent.com/$owner/$repo/$rest"
+        }
+        return trimmed
+    }
+
     /** Download file từ URL xuống local path với security validation. */
     @Suppress("ThrowsCount") // validation chain ở trust boundary — mỗi guard ném exception có message riêng cho UI
     private fun downloadFile(
         url: String,
         destPath: Path,
     ) {
+        val downloadUrl = normalizeDownloadUrl(url)
         // Validate URL trước khi download
         try {
-            NetworkSecurityValidator.validateUrl(url)
+            NetworkSecurityValidator.validateUrl(downloadUrl)
         } catch (e: SecurityValidationException) {
             throw VBookPluginException("URL validation failed: ${e.message}", e)
         }
 
         val result =
             try {
-                httpExecute(HttpSpec(method = "GET", url = url), log)
+                httpExecute(HttpSpec(method = "GET", url = downloadUrl), log)
             } catch (e: Exception) {
-                throw VBookPluginException("Download failed: ${url.take(120)}", e)
+                throw VBookPluginException("Download failed: ${downloadUrl.take(120)}", e)
             }
 
-        // Validate response headers
+        if (result.code !in 200..299) {
+            throw VBookPluginException("HTTP ${result.code} khi tải plugin: ${downloadUrl.take(120)}")
+        }
+
+        // Validate response headers — nếu body có chữ ký ZIP hợp lệ (PK\x03\x04) thì chấp nhận dù mirror trả Content-Type chung
+        val hasZipMagic =
+            result.body.size >= 4 &&
+                result.body[0] == 0x50.toByte() &&
+                result.body[1] == 0x4B.toByte()
+        val contentType =
+            result.headers["Content-Type"]
+                ?: result.headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value
         try {
-            NetworkSecurityValidator.validateResponse(result.headers["Content-Type"], result.body.size.toLong())
+            NetworkSecurityValidator.validateResponse(if (hasZipMagic) null else contentType, result.body.size.toLong())
         } catch (e: SecurityValidationException) {
             throw VBookPluginException("Response validation failed: ${e.message}", e)
         }
@@ -287,8 +323,15 @@ class PluginZipExtractor(
         }
     }
 
-    /** Filename từ URL. */
-    private fun extractFilenameFromUrl(url: String): String = url.split("/").last()
+    /** Tên file cache an toàn trên mọi OS (bỏ `?raw=true`, `#`, ký tự cấm Windows, kèm hash tránh đụng). */
+    private fun extractFilenameFromUrl(url: String): String {
+        val cleanPath = url.substringBefore("?").substringBefore("#")
+        val rawName = cleanPath.substringAfterLast("/").ifBlank { "plugin.zip" }
+        val safeBase = rawName.replace(Regex("""[^A-Za-z0-9._-]"""), "_").take(48)
+        val suffix = url.hashCode().toUInt().toString(16)
+        val ensuredZip = if (safeBase.endsWith(".zip", ignoreCase = true)) safeBase.removeSuffix(".zip") else safeBase
+        return "${ensuredZip}_$suffix.zip"
+    }
 }
 
 // Helper JSON parsing

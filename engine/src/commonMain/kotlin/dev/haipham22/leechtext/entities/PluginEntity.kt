@@ -34,6 +34,7 @@ data class PluginEntity(
     @SerialName("genre") var genreGetter: String? = null,
     @SerialName("tab") var tabGetter: String? = null,
     @SerialName("detail") var detailGetter: String? = null,
+    @SerialName("track") var trackGetter: String? = null,
     // Toàn bộ src/*.js của plugin zip (filename -> content) — cho sandbox load() in-memory
     @SerialName("extra_scripts") var extraScripts: Map<String, String>? = null,
     @SerialName("config") var config: Map<String, String>? = null,
@@ -53,6 +54,8 @@ data class PluginEntity(
         source = entity.source
         regex = entity.regex
         author = entity.author
+        tag = entity.tag
+        priority = entity.priority
         describe = entity.describe
         group = entity.group
         data = entity.data
@@ -62,7 +65,14 @@ data class PluginEntity(
         pageGetter = entity.pageGetter
         genGetter = entity.genGetter
         searchGetter = entity.searchGetter
+        homeGetter = entity.homeGetter
+        genreGetter = entity.genreGetter
+        tabGetter = entity.tabGetter
         detailGetter = entity.detailGetter
+        trackGetter = entity.trackGetter
+        extraScripts = entity.extraScripts
+        config = entity.config
+        configSpec = entity.configSpec
         checked = true
     }
 }

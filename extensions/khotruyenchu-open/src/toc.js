@@ -106,11 +106,15 @@ function execute(url) {
         extraUrls.push(target + "/page/" + p + "/");
     }
 
-    // Nhánh nhanh (Windows JVM): tải song song 8 luồng + parse bằng Html.parse
+    // Nhánh nhanh (Windows JVM): tải song song 8 luồng + parse bằng Html.parse; trang nào lỗi fallback sang fetch() (OkHttp)
     var parallelHtmls = fetchPageParallel(extraUrls);
     if (parallelHtmls !== null) {
         for (var k = 0; k < parallelHtmls.length; k++) {
             var h = parallelHtmls[k];
+            if (!h) {
+                var rf = fetch(extraUrls[k]);
+                if (rf.ok) h = rf.text();
+            }
             if (!h) continue;
             var pdoc = Html.parse(h);
             var chaps = parseChaptersFromDoc(pdoc, host);

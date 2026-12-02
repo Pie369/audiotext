@@ -48,7 +48,12 @@ class PluginPersistence(
 
         // Có ít nhất một script getter
         val hasScript =
-            !plugin.chapGetter.isNullOrEmpty() || !plugin.tocGetter.isNullOrEmpty()
+            !plugin.chapGetter.isNullOrEmpty() ||
+                !plugin.tocGetter.isNullOrEmpty() ||
+                !plugin.trackGetter.isNullOrEmpty() ||
+                !plugin.genGetter.isNullOrEmpty() ||
+                !plugin.homeGetter.isNullOrEmpty() ||
+                !plugin.detailGetter.isNullOrEmpty()
 
         if (!hasScript) {
             log.add("Plugin validation failed: no script content")

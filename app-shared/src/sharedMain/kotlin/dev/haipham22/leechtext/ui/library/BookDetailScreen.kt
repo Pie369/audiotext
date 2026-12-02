@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -62,11 +63,13 @@ import dev.haipham22.leechtext.resources.action_delete
 import dev.haipham22.leechtext.resources.action_search
 import dev.haipham22.leechtext.resources.book_chapter_list
 import dev.haipham22.leechtext.resources.book_check_new
+import dev.haipham22.leechtext.resources.book_check_new_episodes
 import dev.haipham22.leechtext.resources.book_delete_confirm
 import dev.haipham22.leechtext.resources.book_delete_title
 import dev.haipham22.leechtext.resources.book_download_chapters
 import dev.haipham22.leechtext.resources.book_download_images
 import dev.haipham22.leechtext.resources.book_edit_names
+import dev.haipham22.leechtext.resources.book_episode_list
 import dev.haipham22.leechtext.resources.book_export
 import dev.haipham22.leechtext.resources.book_migrate_hint
 import dev.haipham22.leechtext.resources.book_migrate_manual
@@ -77,14 +80,18 @@ import dev.haipham22.leechtext.resources.book_migrate_title
 import dev.haipham22.leechtext.resources.book_remove_from_library
 import dev.haipham22.leechtext.resources.book_resume_download
 import dev.haipham22.leechtext.resources.book_search_chapters
+import dev.haipham22.leechtext.resources.book_search_episodes
 import dev.haipham22.leechtext.resources.book_share_export
 import dev.haipham22.leechtext.resources.cd_bookmarked
 import dev.haipham22.leechtext.resources.cd_more
 import dev.haipham22.leechtext.resources.chapter_default_name
+import dev.haipham22.leechtext.resources.episode_default_name
+import dev.haipham22.leechtext.resources.lib_loading_episodes
 import dev.haipham22.leechtext.resources.lib_loading_toc
 import dev.haipham22.leechtext.resources.pick_empty_toc
 import dev.haipham22.leechtext.resources.read_resume
 import dev.haipham22.leechtext.resources.sources_no_match
+import dev.haipham22.leechtext.resources.watch_resume
 import dev.haipham22.leechtext.ui.PlatformBackHandler
 import dev.haipham22.leechtext.ui.addbook.ChapterPickDialog
 import dev.haipham22.leechtext.ui.addbook.compressToRange
@@ -115,6 +122,7 @@ fun BookDetailScreen(
     queueState: dev.haipham22.leechtext.ui.queue.DownloadQueueState? = null,
 ) {
     val book = state.selected ?: return
+    val isVideo = remember(book.url) { book.url?.let { state.pluginManager.get(it)?.group == "video" } == true }
     var showChapterList by remember(book.url) { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showChapterEdit by remember { mutableStateOf(false) }
@@ -124,9 +132,9 @@ fun BookDetailScreen(
     // Sách thêm nhanh (metadata-only) → fetch TOC nền khi mở; chương vẫn tải thủ công
     LaunchedEffect(book.url) { state.loadToc() }
 
-    // ── Trang con: danh sách chương ──
+    // ── Trang con: danh sách chương / tập phim ──
     if (showChapterList) {
-        ChapterListPage(state) { showChapterList = false }
+        ChapterListPage(state, isVideo = isVideo) { showChapterList = false }
         return
     }
 
@@ -145,6 +153,7 @@ fun BookDetailScreen(
         BookDetailTopBar(
             state = state,
             book = book,
+            isVideo = isVideo,
             onShowDownload = { showDownload = true },
             onShowExport = { showExport = true },
             onShowChapterEdit = { showChapterEdit = true },
@@ -155,6 +164,7 @@ fun BookDetailScreen(
         BookDetailBodySection(
             state = state,
             book = book,
+            isVideo = isVideo,
             onShowDownload = { showDownload = true },
             onShowChapterList = { showChapterList = true },
             modifier = Modifier.weight(1f),
@@ -190,13 +200,14 @@ fun BookDetailScreen(
 }
 
 /**
- * Thân màn detail (BookDetailBody + các slot): progress khi tải, nút DS chương,
+ * Thân màn detail (BookDetailBody + các slot): progress khi tải, nút DS chương/tập phim,
  * khu tải chương, footer hint.
  */
 @Composable
 private fun BookDetailBodySection(
     state: LibraryState,
     book: Properties,
+    isVideo: Boolean,
     onShowDownload: () -> Unit,
     onShowChapterList: () -> Unit,
     modifier: Modifier = Modifier,
@@ -213,7 +224,14 @@ private fun BookDetailBodySection(
                     if (path != null) state.replaceCover(path)
                 }
             },
-            readIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp)) },
+            readIcon = {
+                Icon(
+                    if (isVideo) Icons.Filled.PlayArrow else Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            },
+            isVideo = isVideo,
         ),
         modifier = modifier,
         log = state.log,
@@ -232,14 +250,18 @@ private fun BookDetailBodySection(
                     Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     // maxLines 1 — hai nút cùng hàng không lệch chiều cao khi label dài (owner 260902)
-                    Text(stringResource(Res.string.book_chapter_list), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        stringResource(if (isVideo) Res.string.book_episode_list else Res.string.book_chapter_list),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             },
             belowActionsContent = {
-                BookDetailDownloadSection(state, book, onDownload = onShowDownload)
-                BookDetailResumeReadingSection(state, book)
+                if (!isVideo) BookDetailDownloadSection(state, book, onDownload = onShowDownload)
+                BookDetailResumeReadingSection(state, book, isVideo = isVideo)
             },
-            trailingContent = { DetailFooterHints(state) },
+            trailingContent = { DetailFooterHints(state, isVideo = isVideo) },
         ),
     )
 }
@@ -281,11 +303,14 @@ private fun DownloadChaptersDialog(
 /** Hint dưới trang: TOC đang fetch nền (sách metadata-only) + message state (lỗi/success). */
 @Composable
 @Suppress("MultipleEmitters") // helper emit nhiều node có chủ đích — caller đặt trong scope Column/Row
-private fun DetailFooterHints(state: LibraryState) {
+private fun DetailFooterHints(
+    state: LibraryState,
+    isVideo: Boolean = false,
+) {
     // ── Loading TOC hint ──
     if (state.loadingToc) {
         Text(
-            stringResource(Res.string.lib_loading_toc),
+            stringResource(if (isVideo) Res.string.lib_loading_episodes else Res.string.lib_loading_toc),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -474,6 +499,7 @@ private fun DeleteConfirmDialog(
 private fun BookDetailTopBar(
     state: LibraryState,
     book: Properties,
+    isVideo: Boolean,
     onShowDownload: () -> Unit,
     onShowExport: () -> Unit,
     onShowChapterEdit: () -> Unit,
@@ -500,45 +526,49 @@ private fun BookDetailTopBar(
                 Icon(Icons.Filled.MoreVert, contentDescription = stringResource(Res.string.cd_more))
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (!isVideo) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.book_download_chapters)) },
+                        onClick = {
+                            menuOpen = false
+                            onShowDownload()
+                        },
+                        enabled = !state.busy,
+                    )
+                }
                 DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.book_download_chapters)) },
-                    onClick = {
-                        menuOpen = false
-                        onShowDownload()
-                    },
-                    enabled = !state.busy,
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.book_check_new)) },
+                    text = { Text(stringResource(if (isVideo) Res.string.book_check_new_episodes else Res.string.book_check_new)) },
                     onClick = {
                         menuOpen = false
                         state.checkNewChapters()
                     },
                     enabled = !state.busy,
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.book_export)) },
-                    onClick = {
-                        menuOpen = false
-                        onShowExport()
-                    },
-                    enabled = !state.busy,
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.book_download_images)) },
-                    onClick = {
-                        menuOpen = false
-                        state.downloadImages()
-                    },
-                    enabled = !state.busy,
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.book_edit_names)) },
-                    onClick = {
-                        menuOpen = false
-                        onShowChapterEdit()
-                    },
-                )
+                if (!isVideo) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.book_export)) },
+                        onClick = {
+                            menuOpen = false
+                            onShowExport()
+                        },
+                        enabled = !state.busy,
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.book_download_images)) },
+                        onClick = {
+                            menuOpen = false
+                            state.downloadImages()
+                        },
+                        enabled = !state.busy,
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.book_edit_names)) },
+                        onClick = {
+                            menuOpen = false
+                            onShowChapterEdit()
+                        },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(Res.string.book_migrate_source)) },
                     onClick = {
@@ -547,14 +577,16 @@ private fun BookDetailTopBar(
                     },
                     enabled = !state.busy,
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.book_share_export)) },
-                    onClick = {
-                        menuOpen = false
-                        state.lastExport?.let { shareFile(it) }
-                    },
-                    enabled = state.lastExport != null,
-                )
+                if (!isVideo) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.book_share_export)) },
+                        onClick = {
+                            menuOpen = false
+                            state.lastExport?.let { shareFile(it) }
+                        },
+                        enabled = state.lastExport != null,
+                    )
+                }
                 HorizontalDivider()
                 DropdownMenuItem(
                     text = { Text(stringResource(Res.string.book_remove_from_library), color = MaterialTheme.colorScheme.error) },
@@ -606,11 +638,12 @@ private fun BookDetailDownloadSection(
     }
 }
 
-/** Nút Đọc tiếp — vị trí đọc cuối (lastread.txt), bấm = resume. */
+/** Nút Đọc tiếp / Xem tiếp — vị trí đọc/xem cuối (lastread.txt), bấm = resume. */
 @Composable
 private fun BookDetailResumeReadingSection(
     state: LibraryState,
     book: Properties,
+    isVideo: Boolean = false,
 ) {
     // Đọc file qua LaunchedEffect (IO) — không block composition trên main
     var lastRead by remember(book.url) { mutableStateOf<Int?>(null) }
@@ -629,14 +662,18 @@ private fun BookDetailResumeReadingSection(
             ),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(
+                if (isVideo) Icons.Filled.PlayArrow else Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
             Spacer(Modifier.width(8.dp))
             Text(
-                // Bỏ prefix "Chương N: " trùng với "Ch. N" phía trước (dogfood 260902)
-                stringResource(Res.string.read_resume, n + 1) +
+                // Bỏ prefix "Chương N: " / "Tập N: " trùng với nhãn phía trước
+                stringResource(if (isVideo) Res.string.watch_resume else Res.string.read_resume, n + 1) +
                     (
                         lastCh?.chapName
-                            ?.replace(Regex("^Chương\\s*\\d+\\s*:\\s*", RegexOption.IGNORE_CASE), "")
+                            ?.replace(Regex("^(?:Chương|Tập)\\s*\\d+\\s*:?\\s*", RegexOption.IGNORE_CASE), "")
                             ?.takeIf { it.isNotBlank() }
                             ?.let { ": $it" } ?: ""
                         ),
@@ -648,14 +685,14 @@ private fun BookDetailResumeReadingSection(
 }
 
 /**
- * Trang danh sách chương — full-screen, top bar (back + title + search icon +
+ * Trang danh sách chương / tập phim — full-screen, top bar (back + title + search icon +
  * edit icon). Search ẩn mặc định — bấm icon mới hiện, có khoảng cách với list.
- * Tên chương hiển thị nguyên văn (không thêm prefix "Ch. n" — tên đã có sẵn
- * "Chương N: ..."). Click chương → mở reader. Edit icon → ChapterEditDialog.
+ * Tên chương/tập hiển thị nguyên văn. Click → mở reader/player. Edit icon → ChapterEditDialog.
  */
 @Composable
 private fun ChapterListPage(
     state: LibraryState,
+    isVideo: Boolean = false,
     onBack: () -> Unit,
 ) {
     val book = state.selected ?: return
@@ -671,6 +708,7 @@ private fun ChapterListPage(
         // Top bar: back + title + search + edit icons
         ChapterListTopBar(
             title = book.name ?: "?",
+            isVideo = isVideo,
             onBack = onBack,
             showSearch = showSearch,
             onToggleSearch = {
@@ -690,7 +728,11 @@ private fun ChapterListPage(
                 value = chapterQuery,
                 onValueChange = { chapterQuery = it },
                 placeholder = {
-                    Text(stringResource(Res.string.book_search_chapters), fontFamily = MonoFont(), style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        stringResource(if (isVideo) Res.string.book_search_episodes else Res.string.book_search_chapters),
+                        fontFamily = MonoFont(),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 },
                 textStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont()),
                 singleLine = true,
@@ -744,7 +786,7 @@ private fun ChapterListPage(
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             items(visible.size) { vi ->
                 val (i, ch) = visible[vi]
-                ChapterListRow(i, ch, state, ch.id in downloadedIds)
+                ChapterListRow(i, ch, state, ch.id in downloadedIds, isVideo = isVideo)
             }
         }
     }
@@ -755,10 +797,11 @@ private fun ChapterListPage(
     }
 }
 
-/** Top bar trang danh sách chương: back + title + tìm kiếm + sửa tên chương. */
+/** Top bar trang danh sách chương/tập phim: back + title + tìm kiếm + sửa tên chương. */
 @Composable
 private fun ChapterListTopBar(
     title: String,
+    isVideo: Boolean,
     onBack: () -> Unit,
     showSearch: Boolean,
     onToggleSearch: () -> Unit,
@@ -783,7 +826,7 @@ private fun ChapterListTopBar(
         IconButton(onClick = onToggleSearch) {
             Icon(
                 Icons.Filled.Search,
-                contentDescription = stringResource(Res.string.book_search_chapters),
+                contentDescription = stringResource(if (isVideo) Res.string.book_search_episodes else Res.string.book_search_chapters),
                 tint =
                 if (showSearch) {
                     MaterialTheme.colorScheme.primary
@@ -805,19 +848,22 @@ private fun ChapterListTopBar(
                 },
             )
         }
-        IconButton(onClick = onEdit) {
-            Icon(Icons.Filled.Edit, contentDescription = stringResource(Res.string.book_edit_names))
+        if (!isVideo) {
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Filled.Edit, contentDescription = stringResource(Res.string.book_edit_names))
+            }
         }
     }
 }
 
-/** 1 dòng chương (divider + row): chấm trạng thái + tên + icon lỗi/bookmark/xong. */
+/** 1 dòng chương/tập phim (divider + row): chấm trạng thái + tên + icon lỗi/bookmark/xong. */
 @Composable
 private fun ChapterListRow(
     i: Int,
     ch: Chapter,
     state: LibraryState,
     downloaded: Boolean,
+    isVideo: Boolean = false,
 ) {
     Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -840,7 +886,7 @@ private fun ChapterListRow(
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                ch.chapName ?: stringResource(Res.string.chapter_default_name, i + 1),
+                ch.chapName ?: stringResource(if (isVideo) Res.string.episode_default_name else Res.string.chapter_default_name, i + 1),
                 style = MaterialTheme.typography.bodySmall,
                 color =
                 if (ch.completed) {

@@ -58,6 +58,7 @@ actual class JsSandbox internal actual constructor(
         // Secure API surface
         JsApiSetup.setup(context, scope, baseUrl, targetUrl, config.pluginSource, pluginConfig, extraScripts, log)
         addSafeToStringWrapper()
+        addModernJsPolyfills()
 
         log.add("[VBookSandbox] Created ${loaderType.type} sandbox")
     }
@@ -123,6 +124,66 @@ actual class JsSandbox internal actual constructor(
             context.evaluateString(scope, safeToStringScript, "safeToString", 1, null)
         } catch (e: Exception) {
             log.add("[VBookSandbox] Failed to add toString wrapper: ${e.message}")
+        }
+    }
+
+    /** Polyfill nhẹ cho các hàm JS hiện đại mà Rhino 1.7.15 thiếu nhưng plugin vBook hay dùng. */
+    private fun addModernJsPolyfills() {
+        val polyfills =
+            """
+            (function(){
+              if (!String.prototype.replaceAll) {
+                String.prototype.replaceAll = function(search, replacement) {
+                  if (search instanceof RegExp) return this.replace(search, replacement);
+                  return this.split(String(search)).join(String(replacement));
+                };
+              }
+              if (!String.prototype.trimStart) { String.prototype.trimStart = function() { return this.replace(/^\s+/, ''); }; }
+              if (!String.prototype.trimEnd) { String.prototype.trimEnd = function() { return this.replace(/\s+$/, ''); }; }
+              if (!Array.prototype.flat) {
+                Array.prototype.flat = function(depth) {
+                  var d = depth === undefined ? 1 : Number(depth);
+                  var res = [];
+                  (function flatten(arr, dep) {
+                    for (var i = 0; i < arr.length; i++) {
+                      if (Array.isArray(arr[i]) && dep > 0) flatten(arr[i], dep - 1);
+                      else res.push(arr[i]);
+                    }
+                  })(this, d);
+                  return res;
+                };
+              }
+              if (!Object.values) { Object.values = function(o) { return Object.keys(o).map(function(k) { return o[k]; }); }; }
+              if (!Object.entries) { Object.entries = function(o) { return Object.keys(o).map(function(k) { return [k, o[k]]; }); }; }
+              if (typeof atob === 'undefined') {
+                this.atob = function(str) {
+                  var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
+                  var input = String(str).replace(/=+$/, '');
+                  var output = '';
+                  for (var bc = 0, bs = 0, buffer, idx = 0; (buffer = input.charAt(idx++)); ~buffer && (bs = bc % 4 ? bs * 64 + buffer : buffer, bc++ % 4) ? output += String.fromCharCode(255 & bs >> (-2 * bc & 6)) : 0) {
+                    buffer = chars.indexOf(buffer);
+                  }
+                  return output;
+                };
+              }
+              if (typeof btoa === 'undefined') {
+                this.btoa = function(str) {
+                  var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
+                  var input = String(str);
+                  var output = '';
+                  for (var block = 0, charCode, i = 0, map = chars; input.charAt(i | 0) || (map = '=', i % 1); output += map.charAt(63 & block >> 8 - i % 1 * 8)) {
+                    charCode = input.charCodeAt(i += 3 / 4);
+                    block = block << 8 | charCode;
+                  }
+                  return output;
+                };
+              }
+            })();
+            """.trimIndent()
+        try {
+            context.evaluateString(scope, polyfills, "esPolyfills", 1, null)
+        } catch (e: Exception) {
+            log.add("[VBookSandbox] Failed to add ES polyfills: ${e.message}")
         }
     }
 }

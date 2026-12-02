@@ -74,6 +74,70 @@ class TextLoaderTest {
         assertNull(text, "Should be null when no script")
     }
 
+    @Test
+    fun testTrackOnlyVideoPluginResolvesStreamAndHeaders() {
+        val plugin =
+            PluginEntity(
+                source = "https://movie.test",
+                group = "video",
+                trackGetter =
+                """
+                function execute(url) {
+                    return Response.success({
+                        data: "https://cdn.test/video/index.m3u8",
+                        type: "native",
+                        headers: {
+                            "Referer": "https://embed.test/",
+                            "User-Agent": "CustomUA/1.0"
+                        }
+                    });
+                }
+                """.trimIndent(),
+            )
+
+        val html = runBlocking { TextLoader.with(plugin, platformEngineLogger()).load("https://movie.test/ep-1") }
+
+        assertNotNull(html)
+        kotlin.test.assertTrue(html.contains("""src="https://cdn.test/video/index.m3u8""""), "Should emit m3u8 src: $html")
+        kotlin.test.assertTrue(html.contains("""data-type="m3u8""""), "Should detect m3u8 type: $html")
+        kotlin.test.assertTrue(html.contains("""data-referer="https://embed.test/""""), "Should emit data-referer: $html")
+        kotlin.test.assertTrue(html.contains("""data-ua="CustomUA/1.0""""), "Should emit data-ua: $html")
+    }
+
+    @Test
+    fun testTwoStageChapAndTrackResolvesEmbedToHlsWithFallback() {
+        val plugin =
+            PluginEntity(
+                source = "https://movie.test",
+                group = "video",
+                chapGetter =
+                """
+                function execute(url) {
+                    return Response.success([
+                        { title: "Embed Server", data: "https://embed.test/play/123" }
+                    ]);
+                }
+                """.trimIndent(),
+                trackGetter =
+                """
+                function execute(url) {
+                    return Response.success({
+                        data: "https://stream.test/hls/master.m3u8",
+                        type: "native",
+                        headers: { "Referer": "https://embed.test/" }
+                    });
+                }
+                """.trimIndent(),
+            )
+
+        val html = runBlocking { TextLoader.with(plugin, platformEngineLogger()).load("https://movie.test/ep-1") }
+
+        assertNotNull(html)
+        kotlin.test.assertTrue(html.contains("""src="https://stream.test/hls/master.m3u8""""), "Should include resolved HLS: $html")
+        kotlin.test.assertTrue(html.contains("""data-referer="https://embed.test/""""), "Should preserve Referer: $html")
+        kotlin.test.assertTrue(html.contains("""src="https://embed.test/play/123""""), "Should keep embed fallback: $html")
+    }
+
     private fun textPlugin(script: String): PluginEntity = PluginEntity(
         source = "https://test.com",
         chapGetter = "function execute(url) {\n$script\n}",

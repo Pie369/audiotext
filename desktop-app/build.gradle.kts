@@ -29,6 +29,9 @@ compose.desktop {
         // apple.awt.application.name — macOS menu bar hiện tên app thay "MainKt"
         jvmArgs("-Djava.awt.headless=false", "-Dapple.awt.application.name=Audiotext")
         nativeDistributions {
+            // Bắt buộc gồm đủ jdk.crypto.ec / java.net.http / jdk.charsets — thiếu module này
+            // bản cài .msi trên máy Windows khác bị lỗi SSLHandshake khi gọi lacatruyen / khotruyenchu / Cloudflare
+            includeAllModules = true
             targetFormats(
                 TargetFormat.Dmg, // macOS
                 TargetFormat.Msi, // Windows

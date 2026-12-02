@@ -196,16 +196,16 @@ private suspend fun downloadOne(
                     Outcome.ERROR
                 }
 
-                // Chương ngắn: chứa <img> = chương ảnh, ngắn trơn = rỗng/block page.
+                // Chương ngắn: chứa <img>/<video> = chương ảnh/phim, ngắn trơn = rỗng/block page.
                 // Đánh error để hiện clay dot + retry được — không ghi file rác
-                text.length < 1000 && !text.contains("<img ") -> {
+                text.length < 1000 && !text.contains("<img ") && !text.contains("<video ") -> {
                     chapter.empty = true
                     chapter.error = true
                     Outcome.EMPTY
                 }
 
                 text.length < 1000 -> {
-                    chapter.imageChapter = true
+                    chapter.imageChapter = text.contains("<img ")
                     Outcome.OK
                 }
 

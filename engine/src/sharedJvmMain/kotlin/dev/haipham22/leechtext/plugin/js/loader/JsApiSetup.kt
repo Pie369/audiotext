@@ -232,19 +232,25 @@ object JsApiSetup {
         val queries = opts.get("queries", opts)
         if (queries is Map<*, *>) http.queries(queries)
         val method = opts.get("method", opts)
-        if (method is String) http.method(method)
+        if (method is CharSequence) http.method(method.toString())
         val headers = opts.get("headers", opts)
         if (headers is Map<*, *>) {
             for ((k, v) in headers) {
-                if (k is String) http.header(k, v?.toString() ?: "")
+                if (k is CharSequence && v != null && v !== Undefined.instance) {
+                    http.header(k.toString(), Context.toString(v))
+                }
             }
         }
         val body = opts.get("body", opts)
-        when (body) {
+        when {
             // object → form-encoded (vd ajax POST)
-            is Map<*, *> -> http.form(body)
+            body is Map<*, *> -> http.form(body)
 
-            is String -> http.body(body)
+            // Rhino nối chuỗi ("a=" + b) trả về ConsString (CharSequence, KHÔNG phải String!)
+            body is CharSequence -> http.body(body.toString())
+
+            body != null && body !== Undefined.instance && body !== Scriptable.NOT_FOUND ->
+                http.body(Context.toString(body))
         }
     }
 
@@ -267,7 +273,7 @@ object JsApiSetup {
         if (queries is NativeObject) {
             val pairs =
                 queries.keys.mapNotNull { key ->
-                    val k = key as? String ?: return@mapNotNull null
+                    val k = (key as? CharSequence)?.toString() ?: return@mapNotNull null
                     val v = queries.get(k, queries) ?: return@mapNotNull null
                     "$k=" +
                         java.net.URLEncoder.encode(
@@ -295,7 +301,7 @@ object JsApiSetup {
             thisObj: Scriptable,
             args: Array<Any?>,
         ): Any? {
-            val fileName = resolveLoadFileName(args)
+            val fileName = resolveLoadFileName(args).removePrefix("./").removePrefix("src/")
 
             if (fileName.isEmpty()) {
                 log.add("[load()] File name is empty")
@@ -305,7 +311,7 @@ object JsApiSetup {
                 log.add("[load()] Invalid file name: $fileName")
                 return null
             }
-            // In-memory trước — script src/*.js đã extract trong plugin zip
+            // In-memory trước — script src/**/*.js đã extract trong plugin zip
             // (load('config.js') resolve từ extraScripts, không cần disk)
             extraScripts?.get(fileName)?.let { content ->
                 return evalExtraScript(cx, scope, fileName, content, log)
@@ -327,7 +333,9 @@ object JsApiSetup {
         return JsValueBridge.toJsString(args[0]) ?: ""
     }
 
-    /** Eval script in-memory từ extraScripts; null khi lỗi eval. */
+    private val topLevelLetConst = Regex("(?m)^([ \\t]*)(?:let|const)([ \\t]+)")
+
+    /** Eval script in-memory từ extraScripts; chuyển top-level let/const → var tránh lỗi scope/redeclare khi load() nhiều lần. */
     @Suppress("LongParameterList") // tham số log DI + params nghiệp vụ Rhino
     private fun evalExtraScript(
         cx: Context,
@@ -336,7 +344,8 @@ object JsApiSetup {
         content: String,
         log: EngineLogger,
     ): Any? = try {
-        cx.evaluateString(scope, content, fileName, 1, null)
+        val normalized = content.replace(topLevelLetConst) { it.groupValues[1] + "var " + it.groupValues[2] }
+        cx.evaluateString(scope, normalized, fileName, 1, null)
     } catch (e: Exception) {
         log.add("[load()] In-memory eval error $fileName: ${e.message}")
         null
@@ -372,7 +381,8 @@ object JsApiSetup {
             }
 
             val content = String(Files.readAllBytes(file.toPath()))
-            cx.evaluateString(scope, content, fileName, 1, null)
+            val normalized = content.replace(topLevelLetConst) { it.groupValues[1] + "var " + it.groupValues[2] }
+            cx.evaluateString(scope, normalized, fileName, 1, null)
         } catch (e: Exception) {
             log.add("[load()] Failed to load file: ${e.message}")
             null
@@ -403,10 +413,10 @@ object JsApiSetup {
     /** Extract protocol://host[:port] từ URL đầy đủ. */
     fun extractBaseUrl(url: String): String = parseBaseUrl(url)
 
-    /** Validate file name: không path traversal, chỉ .js, không ký tự lạ. */
+    /** Validate file name: không path traversal, chỉ .js trong src/ (cho phép thư mục con như lib/crypto.js). */
     private fun isValidFileName(fileName: String): Boolean {
         if (fileName.isEmpty()) return false
-        if (fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) return false
+        if (fileName.contains("..") || fileName.contains("\\")) return false
         if (fileName.startsWith("/") || fileName.startsWith("\\")) return false
         if (!fileName.endsWith(".js")) return false
         if (fileName.matches(Regex(".*[<>:\"|?*].*"))) return false

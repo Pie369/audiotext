@@ -81,7 +81,7 @@ class BrowseLoader(
         }
         BrowseNovels(
             novels = parseNovels(Response.getData(result)),
-            nextPage = JSResponse.getString(Response.getData2(result)),
+            nextPage = JSResponse.getString(Response.getData2(result))?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -121,9 +121,15 @@ class BrowseLoader(
         }
     }
 
+    private fun toItems(data: Any?): List<*>? = when (data) {
+        is List<*> -> data
+        is dev.haipham22.leechtext.plugin.js.api.JSList -> (0 until data.size).map { data[it] }
+        else -> null
+    }
+
     private fun parseTabs(data: Any?): List<BrowseTab>? {
-        if (data !is List<*>) return null
-        return data.filterIsInstance<Map<*, *>>().map { obj ->
+        val items = toItems(data) ?: return null
+        return items.filterIsInstance<Map<*, *>>().map { obj ->
             BrowseTab(
                 title = JSResponse.getString(obj["title"]),
                 input = JSResponse.getString(obj["input"]),
@@ -133,8 +139,8 @@ class BrowseLoader(
     }
 
     private fun parseNovels(data: Any?): List<BrowseNovel> {
-        if (data !is List<*>) return emptyList()
-        return data.filterIsInstance<Map<*, *>>().map { obj ->
+        val items = toItems(data) ?: return emptyList()
+        return items.filterIsInstance<Map<*, *>>().map { obj ->
             BrowseNovel(
                 name = JSResponse.getString(obj["name"]),
                 link = JSResponse.getString(obj["link"]),

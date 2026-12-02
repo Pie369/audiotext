@@ -18,6 +18,12 @@ function normalizeToHost(u) {
 
 function sleepMs(ms) {
     try {
+        if (typeof sleep === "function") {
+            sleep(ms);
+            return;
+        }
+    } catch (e) {}
+    try {
         if (typeof java !== "undefined") {
             java.lang.Thread.sleep(ms);
             return;
@@ -31,9 +37,20 @@ function sleepMs(ms) {
 
 function execute(url) {
     var target = normalizeToHost(url);
-    var browser = Engine.newBrowser();
+    var browser;
     try {
-        browser.launch(target, 20000);
+        browser = Engine.newBrowser();
+    } catch (e) {
+        return Response.error("Sáng Tác Việt cần trình duyệt (Chrome/Edge) trên PC để tải chương: " + e);
+    }
+    if (!browser) {
+        return Response.error("Không khởi tạo được trình duyệt cho Sáng Tác Việt (chưa hỗ trợ trên iOS).");
+    }
+    try {
+        var initialDoc = browser.launch(target, 25000);
+        if (!initialDoc) {
+            return Response.error("Không mở được trình duyệt cho Sáng Tác Việt. Hãy cài Chrome hoặc Edge trên máy tính.");
+        }
         // Poll ngoài ngữ cảnh trang (tránh lỗi "Execution context was destroyed" khi STV tự reload để set cookie)
         for (var attempt = 1; attempt <= 15; attempt++) {
             sleepMs(800);
@@ -51,8 +68,10 @@ function execute(url) {
                 try { browser.callJs("() => { if (typeof gotox === 'function') gotox(); }", 3000); } catch (e) {}
             }
         }
-        return null;
+        return Response.error("Hết thời gian chờ nội dung chương trên Sáng Tác Việt.");
+    } catch (e) {
+        return Response.error("Lỗi tải chương Sáng Tác Việt: " + e);
     } finally {
-        browser.close();
+        try { browser.close(); } catch (e) {}
     }
 }

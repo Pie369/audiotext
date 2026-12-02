@@ -32,14 +32,39 @@ class Browser private constructor(
         @Volatile
         private var sharedPlaywright: com.microsoft.playwright.Playwright? = null
 
+        private fun detectSystemBrowserChannel(): String? {
+            val isWindows = System.getProperty("os.name").orEmpty().lowercase().contains("win")
+            if (java.io.File("/Applications/Google Chrome.app").exists()) return "chrome"
+            if (isWindows) {
+                val localAppData = System.getenv("LOCALAPPDATA").orEmpty()
+                val chromeCandidates =
+                    listOfNotNull(
+                        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+                        "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+                        localAppData.takeIf { it.isNotBlank() }?.let { "$it\\Google\\Chrome\\Application\\chrome.exe" },
+                    )
+                if (chromeCandidates.any { java.io.File(it).exists() }) return "chrome"
+                val edgeCandidates =
+                    listOfNotNull(
+                        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+                        "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+                        localAppData.takeIf { it.isNotBlank() }?.let { "$it\\Microsoft\\Edge\\Application\\msedge.exe" },
+                    )
+                if (edgeCandidates.any { java.io.File(it).exists() }) return "msedge"
+            }
+            return null
+        }
+
         private fun playwright(log: EngineLogger): com.microsoft.playwright.Playwright {
             if (sharedPlaywright == null) {
                 synchronized(this) {
                     if (sharedPlaywright == null) {
-                        log.add("[Browser] Starting Playwright (skip Chromium download when system Chrome/Edge exists)...")
                         val env = HashMap<String, String>(System.getenv())
-                        // Không tải 200MB Chromium của Playwright khi máy đã có Chrome/Edge sẵn (Windows/macOS)
-                        env["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
+                        // Chỉ bỏ qua tải Chromium khi máy đã có Chrome/Edge sẵn
+                        if (detectSystemBrowserChannel() != null) {
+                            env["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
+                        }
+                        log.add("[Browser] Starting Playwright...")
                         sharedPlaywright =
                             com.microsoft.playwright.Playwright
                                 .create(
@@ -107,33 +132,37 @@ class Browser private constructor(
     private fun ensurePage(): com.microsoft.playwright.Page {
         if (page == null) {
             val pw = playwright(log)
-            val launchOpts =
-                com.microsoft.playwright.BrowserType
-                    .LaunchOptions()
-                    .setHeadless(true)
-                    .setArgs(
-                        listOf(
-                            "--disable-blink-features=AutomationControlled",
-                            "--window-size=1366,768",
-                        ),
-                    )
-            // Tự nhận diện Chrome / Microsoft Edge có sẵn trên Windows 11, macOS, Linux
-            // → chạy ngay không cần tải 200MB Chromium của Playwright!
-            val isWindows = System.getProperty("os.name").orEmpty().lowercase().contains("win")
-            when {
-                java.io.File("/Applications/Google Chrome.app").exists() -> launchOpts.setChannel("chrome")
-                isWindows &&
-                    listOf(
-                        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-                        "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-                    ).any { java.io.File(it).exists() } -> launchOpts.setChannel("chrome")
-                isWindows &&
-                    listOf(
-                        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-                        "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-                    ).any { java.io.File(it).exists() } -> launchOpts.setChannel("msedge")
+            val baseArgs =
+                listOf(
+                    "--disable-blink-features=AutomationControlled",
+                    "--window-size=1366,768",
+                )
+            val detected = detectSystemBrowserChannel()
+            val channelsToTry =
+                buildList<String?> {
+                    if (detected != null) add(detected)
+                    if (detected == "chrome") add("msedge")
+                    add(null)
+                }.distinct()
+            var lastError: Exception? = null
+            for (ch in channelsToTry) {
+                try {
+                    val launchOpts =
+                        com.microsoft.playwright.BrowserType
+                            .LaunchOptions()
+                            .setHeadless(true)
+                            .setArgs(baseArgs)
+                    if (ch != null) launchOpts.setChannel(ch)
+                    browserInstance = pw.chromium().launch(launchOpts)
+                    break
+                } catch (e: Exception) {
+                    lastError = e
+                    log.add("[Browser] Launch channel=${ch ?: "chromium"} failed: ${e.message}")
+                }
             }
-            browserInstance = pw.chromium().launch(launchOpts)
+            if (browserInstance == null) {
+                throw lastError ?: IllegalStateException("Không khởi chạy được trình duyệt Chromium/Chrome/Edge")
+            }
             val ctxOptions =
                 com.microsoft.playwright.Browser
                     .NewContextOptions()

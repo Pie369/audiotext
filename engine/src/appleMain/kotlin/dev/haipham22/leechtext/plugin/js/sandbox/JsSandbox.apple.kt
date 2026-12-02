@@ -165,6 +165,7 @@ actual class JsSandbox internal actual constructor(
     }
 
     /** Thực thi HTTP qua common Http (UA + cookie sync + retry 429/503). */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
     private fun httpExecuteNative(args: Array<Any?>): JsObject = try {
         val method = args.getOrNull(0) as? String ?: "GET"
         val url = args.getOrNull(1) as? String ?: ""
@@ -187,11 +188,13 @@ actual class JsSandbox internal actual constructor(
                 bodyContentType = contentType,
                 log = log,
             )
+        val bodyBase64 = if (result.body.isEmpty()) "" else kotlin.io.encoding.Base64.encode(result.body)
         mapOf(
             "code" to result.code.toDouble(),
             "message" to result.message,
             "headers" to result.headers.toJsObject(),
             "body" to result.body.decodeToString(),
+            "base64" to bodyBase64,
         ).toJsObject()
     } catch (e: Exception) {
         log.add("[QuickJS __httpExecute] failed: ${e.message}")
@@ -200,15 +203,17 @@ actual class JsSandbox internal actual constructor(
             "message" to e.message,
             "headers" to emptyMap<String, String>().toJsObject(),
             "body" to "",
+            "base64" to "",
         ).toJsObject()
     }
 
     /** load('config.js') — extraScripts in-memory trước, disk sau (guard + 100KB). */
     private fun loadJsFile(fileName: String?): String? {
-        if (fileName.isNullOrEmpty() || !isValidFileName(fileName)) return null
-        extraScripts?.get(fileName)?.let { return it.toVarDeclarations() }
+        val clean = fileName?.removePrefix("./")?.removePrefix("src/") ?: return null
+        if (clean.isEmpty() || !isValidFileName(clean)) return null
+        extraScripts?.get(clean)?.let { return it.toVarDeclarations() }
         if (pluginSource.isNullOrEmpty()) return null
-        return readPluginSrcFile(fileName)
+        return readPluginSrcFile(clean)
     }
 
     /** Đọc file từ pluginSource/src với guard path + giới hạn 100KB; null khi lỗi/thiếu. */
@@ -237,8 +242,8 @@ actual class JsSandbox internal actual constructor(
      */
     private fun String.toVarDeclarations(): String = replace(letConstLineStart) { it.groupValues[1] + "var " + it.groupValues[2] }
 
-    private fun isValidFileName(fileName: String): Boolean = !fileName.contains("..") && !fileName.contains("/") && !fileName.contains("\\") &&
-        fileName.endsWith(".js") && !fileName.matches(Regex(".*[<>:\"|?*].*"))
+    private fun isValidFileName(fileName: String): Boolean = !fileName.contains("..") && !fileName.contains("\\") &&
+        !fileName.startsWith("/") && fileName.endsWith(".js") && !fileName.matches(Regex(".*[<>:\"|?*].*"))
 
     /** Khớp let/const đầu dòng (giữ indent) — dùng cho [String.toVarDeclarations]. */
     private val letConstLineStart = Regex("(?m)^([ \\t]*)(?:let|const)([ \\t]+)")
@@ -251,6 +256,7 @@ actual class JsSandbox internal actual constructor(
           function mkEl(m) {
             return {
               text: function () { return m.text; },
+              ownText: function () { return m.text; },
               html: function () { return m.html; },
               outerHtml: function () { return m.outerHtml; },
               tagName: function () { return m.tagName; },
@@ -265,10 +271,10 @@ actual class JsSandbox internal actual constructor(
               id: function () { return m.id; },
               className: function () { return m.className; },
               parent: function () { return null; },
-              children: function () { return mkEls([]); },
-              remove: function () {},
-              addClass: function () {},
-              removeClass: function () {}
+              children: function () { return mkEls(__htmlSelect(m.html, '*')); },
+              remove: function () { return this; },
+              addClass: function () { return this; },
+              removeClass: function () { return this; }
             };
           }
           function mkList(arr) {
@@ -303,13 +309,17 @@ actual class JsSandbox internal actual constructor(
               each: function (cb) { if (cb) els.forEach(function (e, i) { cb(i, e); }); },
               map: function (cb) { return mkList(cb ? els.map(function (e, i) { return cb(e, i); }) : []); },
               filter: function (cb) { return mkEls(cb ? els.filter(function (e, i) { return cb(e, i); }) : []); },
-              select: function (sel) { return mkEls([]); },
-              addClass: function () {}, removeClass: function () {}, remove: function () {}
+              select: function (sel) {
+                if (!sel || els.length === 0) return mkEls([]);
+                var combined = els.map(function (e) { return e.outerHtml(); }).join('\n');
+                return mkEls(__htmlSelect(combined, String(sel)));
+              },
+              addClass: function () { return this; }, removeClass: function () { return this; }, remove: function () { return this; }
             };
           }
           function mkHttp() {
             var h = {
-              method: 'GET', url: null, headers: {}, body: null, contentType: null, _syncCookie: true, _res: null,
+              _method: 'GET', url: null, _reqHeaders: {}, _body: null, _contentType: null, _syncCookie: true, _res: null,
               request: function (u) { h.url = u; h._res = null; return h; },
               get: function (u) { return h.request(u).method('GET'); },
               post: function (u) { return h.request(u).method('POST'); },
@@ -317,15 +327,29 @@ actual class JsSandbox internal actual constructor(
               'delete': function (u) { return h.request(u).method('DELETE'); },
               patch: function (u) { return h.request(u).method('PATCH'); },
               head: function (u) { return h.request(u).method('HEAD'); },
-              method: function (m) { h.method = (m || 'GET').toUpperCase(); h._res = null; return h; },
-              header: function (k, v) { h.headers[k] = v; return h; },
-              headers: function (hs) { if (hs) { for (var k in hs) h.headers[k] = hs[k]; } return h; },
-              body: function (b) { h.body = (b == null) ? '' : String(b); h.contentType = 'application/json; charset=utf-8'; return h; },
+              method: function (m) { h._method = (m || 'GET').toUpperCase(); h._res = null; return h; },
+              header: function (k, v) { h._reqHeaders[k] = v == null ? '' : String(v); return h; },
+              headers: function (hs) {
+                if (hs === undefined) return h.responseHeaders();
+                if (hs) { for (var k in hs) h._reqHeaders[k] = hs[k] == null ? '' : String(hs[k]); }
+                return h;
+              },
+              body: function (b) {
+                h._body = (b == null) ? '' : String(b);
+                var explicitCt = null;
+                for (var k in h._reqHeaders) {
+                  if (k.toLowerCase() === 'content-type') { explicitCt = h._reqHeaders[k]; break; }
+                }
+                h._contentType = explicitCt || 'application/json; charset=utf-8';
+                h._res = null;
+                return h;
+              },
               params: function (ps) {
                 if (ps) {
                   var parts = [];
                   for (var k in ps) parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(ps[k] == null ? '' : String(ps[k])));
-                  h.body = parts.join('&'); h.contentType = 'application/x-www-form-urlencoded';
+                  h._body = parts.join('&'); h._contentType = 'application/x-www-form-urlencoded';
+                  h._res = null;
                 }
                 return h;
               },
@@ -337,6 +361,7 @@ actual class JsSandbox internal actual constructor(
                   var parts = [];
                   for (var k in qs) parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(qs[k] == null ? '' : String(qs[k])));
                   if (parts.length) h.url = h.url + (h.url.indexOf('?') >= 0 ? '&' : '?') + parts.join('&');
+                  h._res = null;
                 }
                 return h;
               },
@@ -344,20 +369,26 @@ actual class JsSandbox internal actual constructor(
               syncCookie: function (s) { h._syncCookie = !!s; return h; },
               _exec: function () {
                 if (!h._res) {
-                  h._res = __httpExecute(h.method, h.url || '', JSON.stringify(h.headers), h.body, h.contentType);
+                  h._res = __httpExecute(h._method, h.url || '', JSON.stringify(h._reqHeaders), h._body, h._contentType);
                 }
                 return h._res;
               },
               string: function () { return h._exec().body || ''; },
+              text: function () { return h.string(); },
               bytes: function () { return h._exec().body || ''; },
+              base64: function () { return h._exec().base64 || ''; },
               json: function () { return Json.parse(h.string()); },
               html: function () { return Html.parse(h.string()); },
               document: function () { return h.html(); },
               statusCode: function () { return h._exec().code; },
-              ok: function () { var c = h._exec().code; return c >= 200 && c <= 399; },
+              get ok() { var c = h._exec().code; return c >= 200 && c <= 399; },
+              get status() { return h._exec().code; },
               statusMessage: function () { return h._exec().message || ''; },
               responseHeaders: function () { return h._exec().headers; },
-              contentType: function () { return h._exec().headers['Content-Type']; }
+              contentType: function () {
+                var hs = h._exec().headers || {};
+                return hs['Content-Type'] || hs['content-type'] || '';
+              }
             };
             return h;
           }
@@ -365,9 +396,10 @@ actual class JsSandbox internal actual constructor(
           ${configPrelude()}
           globalThis.Html = {
             parse: function (html) {
-              var d = __htmlDoc(html == null ? '' : String(html));
+              var raw = html == null ? '' : String(html);
+              var d = __htmlDoc(raw);
               return {
-                select: function (sel) { return mkEls(__htmlSelect(html == null ? '' : String(html), sel)); },
+                select: function (sel) { return mkEls(__htmlSelect(raw, sel == null ? '' : String(sel))); },
                 text: function () { return d.text; },
                 html: function () { return d.html; },
                 title: function () { return d.title; }
@@ -397,14 +429,24 @@ actual class JsSandbox internal actual constructor(
           globalThis.fetch = function (url, opts) {
             var h = mkHttp();
             h.request(url == null ? (globalThis.BASE_URL || '') : String(url));
-            if (opts && typeof opts === 'object' && opts.queries) h.queries(opts.queries);
+            if (opts && typeof opts === 'object') {
+              if (opts.queries) h.queries(opts.queries);
+              if (opts.method) h.method(opts.method);
+              if (opts.headers) h.headers(opts.headers);
+              if (opts.body !== undefined && opts.body !== null) {
+                if (typeof opts.body === 'object') h.form(opts.body);
+                else h.body(opts.body);
+              }
+            }
             return h;
           };
           globalThis.UserAgent = {
             android: function () { return 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'; },
             iOS: function () { return 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'; },
             desktop: function () { return 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'; },
-            mobile: function () { return 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'; }
+            mobile: function () { return 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'; },
+            chrome: function () { return 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'; },
+            system: function () { return 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'; }
           };
           globalThis.Engine = {
             newBrowser: function () { throw new Error('Browser API chỉ có trên desktop (Playwright Chromium) — iOS/macOS không hỗ trợ'); }

@@ -58,6 +58,7 @@ import dev.haipham22.leechtext.resources.cd_search_library
 import dev.haipham22.leechtext.resources.cd_sort
 import dev.haipham22.leechtext.resources.lib_check_all_updates
 import dev.haipham22.leechtext.resources.lib_reading_badge
+import dev.haipham22.leechtext.resources.lib_watching_badge
 import dev.haipham22.leechtext.resources.library_empty_hint
 import dev.haipham22.leechtext.resources.library_empty_title
 import dev.haipham22.leechtext.resources.library_items_count
@@ -420,8 +421,9 @@ private fun LibraryGrid(
             visible,
             key = { it.url ?: it.name ?: it.hashCode().toString() },
         ) { b ->
-            // Badge "đang đọc chương mấy" — lastread.txt load sẵn trong refresh (IO)
+            // Badge "đang đọc chương mấy" / "đang xem tập mấy" — lastread.txt load sẵn trong refresh (IO)
             val lastRead = state.lastReadMap[b.savePath]
+            val isVideo = remember(b.url) { b.url?.let { state.pluginManager.get(it)?.group == "video" } == true }
             BookCoverTile(
                 title = b.name ?: "?",
                 cover = {
@@ -436,7 +438,7 @@ private fun LibraryGrid(
                 pendingCount = b.chapList.orEmpty().count { !it.completed },
                 subtitle =
                 lastRead?.let { n ->
-                    if (b.size > 0) subtitleText(n, b.size) else null
+                    if (b.size > 0) subtitleText(n, b.size, isVideo) else null
                 },
                 onClick = { state.openBook(b) },
             )
@@ -448,7 +450,8 @@ private fun LibraryGrid(
 private fun subtitleText(
     n: Int,
     size: Int,
-): String = stringResource(Res.string.lib_reading_badge, n + 1, size)
+    isVideo: Boolean = false,
+): String = stringResource(if (isVideo) Res.string.lib_watching_badge else Res.string.lib_reading_badge, n + 1, size)
 
 /** Search field mono 256dp + nút làm mới — nhánh desktop (wide). Field chỉ hiện khi mở. */
 @Composable

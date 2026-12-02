@@ -47,11 +47,45 @@ actual fun shareFile(path: String) {
     }
 }
 
-/** iOS: UIDocumentPicker save — chọn chỗ lưu file export (dogfood 260903:
- * fallback null khiến iOS chỉ gõ tay path). asCopy=0 → URL là chỗ user chọn,
- * app tự ghi file sau đó; security-scoped resource không cần vì ghi 1 lần.
- * ponytail: bookmark/persist access chưa cần — export ghi ngay sau khi pick. */
-// title: desktop FileDialog dùng — iOS UIDocumentPicker không có title (parity expect/actual)
+/** Giữ strong reference cho delegate (UIKit.delegate là weak — không giữ sẽ bị GC ngay trước khi user chọn file). */
+private var activePickerDelegate: platform.UIKit.UIDocumentPickerDelegateProtocol? = null
+
+/** Tìm UIViewController đang hiển thị trên cùng (hỗ trợ iOS 15+ multi-scene + modal stack). */
+@OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+internal fun topMostIosViewController(): platform.UIKit.UIViewController? {
+    val app = platform.UIKit.UIApplication.sharedApplication
+    val sceneWindow =
+        app.connectedScenes
+            .filterIsInstance<platform.UIKit.UIWindowScene>()
+            .flatMap { it.windows.filterIsInstance<platform.UIKit.UIWindow>() }
+            .firstOrNull { it.isKeyWindow() }
+    var top = (sceneWindow ?: app.keyWindow)?.rootViewController ?: return null
+    while (top.presentedViewController != null) {
+        top = top.presentedViewController!!
+    }
+    return top
+}
+
+/** Danh sách UTType cho phép chọn trong Files picker theo đuôi file yêu cầu. */
+@OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+private fun contentTypesForExtensions(extensions: Set<String>): List<platform.UniformTypeIdentifiers.UTType> {
+    val types = LinkedHashSet<platform.UniformTypeIdentifiers.UTType>()
+    for (ext in extensions) {
+        val clean = ext.trim().removePrefix(".").lowercase()
+        if (clean.isEmpty()) continue
+        if (clean == "zip") {
+            types.add(platform.UniformTypeIdentifiers.UTTypeZIP)
+            types.add(platform.UniformTypeIdentifiers.UTTypeArchive)
+        }
+        platform.UniformTypeIdentifiers.UTType.typeWithFilenameExtension(clean)?.let { types.add(it) }
+    }
+    // Luôn kèm UTTypeData / UTTypeItem để file .zip tải từ Safari/Chrome/GitHub (đôi khi bị gán public.data) luôn bấm chọn được
+    types.add(platform.UniformTypeIdentifiers.UTTypeData)
+    types.add(platform.UniformTypeIdentifiers.UTTypeItem)
+    return types.toList()
+}
+
+/** iOS: UIDocumentPicker save — chọn chỗ lưu file export. */
 @Suppress("UNUSED_PARAMETER")
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 internal actual fun pickSaveFile(
@@ -59,31 +93,45 @@ internal actual fun pickSaveFile(
     defaultName: String,
     onResult: (String?) -> Unit,
 ) {
-    runCatching {
-        // Xcode 26 SDK: constructor init(forContentTypes:asCopy:) — Swift tiện ích
-        // forExporting không xuất hiện trong Kotlin cinterop; contentTypes rỗng =
-        // để hệ thống suy từ đuôi file của defaultName
-        val picker = platform.UIKit.UIDocumentPickerViewController(
-            forOpeningContentTypes = emptyList<kotlinx.cinterop.ObjCObject>(),
-            asCopy = true,
-        )
-        picker.delegate =
-            object : platform.darwin.NSObject(), platform.UIKit.UIDocumentPickerDelegateProtocol {
-                override fun documentPicker(
-                    controller: platform.UIKit.UIDocumentPickerViewController,
-                    didPickDocumentsAtURLs: List<*>,
-                ) {
-                    val url = didPickDocumentsAtURLs.firstOrNull() as? platform.Foundation.NSURL
-                    onResult(url?.path)
-                }
+    platform.darwin.dispatch_async(platform.darwin.dispatch_get_main_queue()) {
+        runCatching {
+            val ext = defaultName.substringAfterLast('.', "")
+            val types = contentTypesForExtensions(if (ext.isNotEmpty()) setOf(ext) else emptySet())
+            val picker =
+                platform.UIKit.UIDocumentPickerViewController(
+                    forOpeningContentTypes = types,
+                    asCopy = true,
+                )
+            val delegate =
+                object : platform.darwin.NSObject(), platform.UIKit.UIDocumentPickerDelegateProtocol {
+                    override fun documentPicker(
+                        controller: platform.UIKit.UIDocumentPickerViewController,
+                        didPickDocumentsAtURLs: List<*>,
+                    ) {
+                        activePickerDelegate = null
+                        val url = didPickDocumentsAtURLs.firstOrNull() as? platform.Foundation.NSURL
+                        onResult(url?.path)
+                    }
 
-                override fun documentPickerWasCancelled(controller: platform.UIKit.UIDocumentPickerViewController) {
-                    onResult(null)
+                    override fun documentPickerWasCancelled(controller: platform.UIKit.UIDocumentPickerViewController) {
+                        activePickerDelegate = null
+                        onResult(null)
+                    }
                 }
+            activePickerDelegate = delegate
+            picker.delegate = delegate
+            val presenter = topMostIosViewController()
+            if (presenter != null) {
+                presenter.presentViewController(picker, animated = true, completion = null)
+            } else {
+                activePickerDelegate = null
+                onResult(null)
             }
-        platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
-            ?.presentViewController(picker, animated = true, completion = null)
-    }.onFailure { onResult(null) }
+        }.onFailure {
+            activePickerDelegate = null
+            onResult(null)
+        }
+    }
 }
 
 // title: desktop JFileChooser dùng — iOS chưa hỗ trợ chọn thư mục (parity expect/actual)
@@ -111,29 +159,45 @@ internal actual fun pickOpenFile(
     extensions: Set<String>,
     onResult: (String?) -> Unit,
 ) {
-    runCatching {
-        val picker =
-            platform.UIKit.UIDocumentPickerViewController(
-                forOpeningContentTypes = emptyList<kotlinx.cinterop.ObjCObject>(),
-                asCopy = true,
-            )
-        picker.delegate =
-            object : platform.darwin.NSObject(), platform.UIKit.UIDocumentPickerDelegateProtocol {
-                override fun documentPicker(
-                    controller: platform.UIKit.UIDocumentPickerViewController,
-                    didPickDocumentsAtURLs: List<*>,
-                ) {
-                    val url = didPickDocumentsAtURLs.firstOrNull() as? platform.Foundation.NSURL
-                    onResult(url?.path)
-                }
+    platform.darwin.dispatch_async(platform.darwin.dispatch_get_main_queue()) {
+        runCatching {
+            val types = contentTypesForExtensions(extensions)
+            val picker =
+                platform.UIKit.UIDocumentPickerViewController(
+                    forOpeningContentTypes = types,
+                    asCopy = true,
+                )
+            picker.allowsMultipleSelection = false
+            val delegate =
+                object : platform.darwin.NSObject(), platform.UIKit.UIDocumentPickerDelegateProtocol {
+                    override fun documentPicker(
+                        controller: platform.UIKit.UIDocumentPickerViewController,
+                        didPickDocumentsAtURLs: List<*>,
+                    ) {
+                        activePickerDelegate = null
+                        val url = didPickDocumentsAtURLs.firstOrNull() as? platform.Foundation.NSURL
+                        onResult(url?.path)
+                    }
 
-                override fun documentPickerWasCancelled(controller: platform.UIKit.UIDocumentPickerViewController) {
-                    onResult(null)
+                    override fun documentPickerWasCancelled(controller: platform.UIKit.UIDocumentPickerViewController) {
+                        activePickerDelegate = null
+                        onResult(null)
+                    }
                 }
+            activePickerDelegate = delegate
+            picker.delegate = delegate
+            val presenter = topMostIosViewController()
+            if (presenter != null) {
+                presenter.presentViewController(picker, animated = true, completion = null)
+            } else {
+                activePickerDelegate = null
+                onResult(null)
             }
-        platform.UIKit.UIApplication.sharedApplication.keyWindow?.rootViewController
-            ?.presentViewController(picker, animated = true, completion = null)
-    }.onFailure { onResult(null) }
+        }.onFailure {
+            activePickerDelegate = null
+            onResult(null)
+        }
+    }
 }
 
 /** iOS: chưa override locale — dùng locale hệ thống. language: JVM/Android shim dùng. */

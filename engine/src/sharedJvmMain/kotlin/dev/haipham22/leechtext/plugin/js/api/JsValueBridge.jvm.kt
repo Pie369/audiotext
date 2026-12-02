@@ -83,12 +83,12 @@ actual object JsValueBridge {
 
             value is Boolean || value is Number -> sb.append(value.toString())
 
-            value is String -> sb.append(quote(value))
+            value is CharSequence -> sb.append(quote(value.toString()))
 
             value is Map<*, *> -> stringifyObject(
                 sb,
                 // key non-string bỏ (behavior gốc: continue)
-                value.entries.mapNotNull { e -> (e.key as? String)?.let { k -> k to e.value } },
+                value.entries.mapNotNull { e -> (e.key as? CharSequence)?.toString()?.let { k -> k to e.value } },
             )
 
             value is List<*> -> stringifyArray(sb, value)
@@ -304,6 +304,8 @@ internal object RhinoValues {
 
         // JSResponse.getString(function) semantics — không string hóa
         v is Scriptable -> null
+
+        v is CharSequence -> v.toString()
 
         // Symbol/other non-data Scriptable
 

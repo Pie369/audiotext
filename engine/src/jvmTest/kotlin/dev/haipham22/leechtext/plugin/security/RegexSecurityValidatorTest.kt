@@ -41,10 +41,22 @@ class RegexSecurityValidatorTest {
     }
 
     @Test
+    fun realVBookComicRegexPasses() {
+        // Regex thực của Truyện QQ trên kho vBook (11 quantifier — trước đây bị chặn nhầm)
+        RegexSecurityValidator.validateRegex(
+            "(https?://)?(www\\.)?truyenqq[a-z0-9]*\\.[a-z.]+/truyen-tranh/(?![0-9a-z-]*-chap-[0-9.-]+/?$)[0-9a-z-]+/?",
+        )
+    }
+
+    @Test
     fun tooManyQuantifiersBlocked() {
-        // 11 dấu '+' → vượt limit 10
+        // 41 dấu '+' → vượt limit 40
         assertFailsWith<SecurityValidationException> {
-            RegexSecurityValidator.validateRegex("a+a+a+a+a+a+a+a+a+a+a+")
+            RegexSecurityValidator.validateRegex("a+".repeat(41))
+        }
+        // Quantifier chồng trực tiếp
+        assertFailsWith<SecurityValidationException> {
+            RegexSecurityValidator.validateRegex("a++")
         }
     }
 

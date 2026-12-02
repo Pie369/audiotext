@@ -50,29 +50,35 @@ class ListLoader private constructor(
             }
         }
 
-        val chapters = extractChapterList(data)
+        val fallbackBase =
+            plugin.source?.takeIf { it.isNotBlank() }?.trimEnd('/')
+                ?: url?.let { dev.haipham22.leechtext.util.parseBaseUrl(it) }?.trimEnd('/')
+        val chapters = extractChapterList(data, fallbackBase)
         log.add("[ListLoader] Extracted ${chapters.size} chapters")
         return chapters
     }
 
-    private fun extractChapterList(result: Any?): List<ChapterEntity> {
+    private fun extractChapterList(
+        result: Any?,
+        fallbackBase: String?,
+    ): List<ChapterEntity> {
         val chapterList = ArrayList<ChapterEntity>()
         try {
             when {
                 result is List<*> -> {
-                    collectList(result, chapterList)
+                    collectList(result, chapterList, fallbackBase)
                 }
 
                 result is Map<*, *> -> {
-                    collectMap(result, chapterList)
+                    collectMap(result, chapterList, fallbackBase)
                 }
 
                 result is JSList -> {
-                    collectJSList(result, chapterList)
+                    collectJSList(result, chapterList, fallbackBase)
                 }
 
                 JsValueBridge.sizeOf(result) >= 0 -> {
-                    collectEngineArray(result, chapterList)
+                    collectEngineArray(result, chapterList, fallbackBase)
                 }
 
                 else -> {
@@ -90,11 +96,12 @@ class ListLoader private constructor(
     private fun collectEngineArray(
         result: Any?,
         out: ArrayList<ChapterEntity>,
+        fallbackBase: String?,
     ) {
         val size = JsValueBridge.sizeOf(result)
         log.add("[ListLoader] Result is engine array, size: $size")
         for (i in 0 until size) {
-            extractChapter(JsValueBridge.itemAt(result, i), i)?.let {
+            extractChapter(JsValueBridge.itemAt(result, i), i, fallbackBase)?.let {
                 out.add(it)
             }
         }
@@ -104,13 +111,14 @@ class ListLoader private constructor(
     private fun collectMap(
         result: Map<*, *>,
         out: ArrayList<ChapterEntity>,
+        fallbackBase: String?,
     ) {
         val lengthProp = result["length"]
         if (lengthProp is Number) {
             val size = lengthProp.toInt()
             log.add("[ListLoader] Result has 'length' property: $size")
             for (i in 0 until size) {
-                extractChapter(result[i], i)?.let {
+                extractChapter(result[i], i, fallbackBase)?.let {
                     out.add(it)
                 }
             }
@@ -122,7 +130,7 @@ class ListLoader private constructor(
             // Iterate qua property numeric ids
             for (id in result.keys) {
                 val index = id.toString().toIntOrNull() ?: continue
-                extractChapter(result[id], index)?.let {
+                extractChapter(result[id], index, fallbackBase)?.let {
                     out.add(it)
                 }
             }
@@ -132,27 +140,48 @@ class ListLoader private constructor(
     private fun collectJSList(
         result: JSList,
         out: ArrayList<ChapterEntity>,
+        fallbackBase: String?,
     ) {
         val size = result.size
         log.add("[ListLoader] Result is JSList, size: $size")
         for (i in 0 until size) {
-            extractChapter(result[i], i)?.let { out.add(it) }
+            extractChapter(result[i], i, fallbackBase)?.let { out.add(it) }
         }
     }
 
     private fun collectList(
         result: List<*>,
         out: ArrayList<ChapterEntity>,
+        fallbackBase: String?,
     ) {
         log.add("[ListLoader] Result is List, size: ${result.size}")
         result.forEachIndexed { i, item ->
-            extractChapter(item, i)?.let { out.add(it) }
+            extractChapter(item, i, fallbackBase)?.let { out.add(it) }
         }
+    }
+
+    private fun resolveChapterUrl(
+        rawUrl: String,
+        host: String?,
+        fallbackBase: String?,
+    ): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty() ||
+            trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("data:", ignoreCase = true)
+        ) {
+            return trimmed
+        }
+        if (trimmed.startsWith("//")) return "https:$trimmed"
+        val base = (host?.takeIf { it.isNotBlank() } ?: fallbackBase)?.trimEnd('/') ?: return trimmed
+        return if (trimmed.startsWith("/")) "$base$trimmed" else "$base/$trimmed"
     }
 
     private fun extractChapter(
         chapterValue: Any?,
         index: Int,
+        fallbackBase: String?,
     ): ChapterEntity? {
         if (chapterValue == null) return null
 
@@ -167,11 +196,12 @@ class ListLoader private constructor(
             JSResponse.getString(chapterValue["name"])?.let {
                 entity.name = it
             }
+            val chapHost = JSResponse.getString(chapterValue["host"])
             val chapUrl =
                 JSResponse.getString(chapterValue["url"])
                     ?: JSResponse.getString(chapterValue["link"])
                     ?: JSResponse.getString(chapterValue["data"])
-            chapUrl?.let { entity.url = it }
+            chapUrl?.let { entity.url = resolveChapterUrl(it, chapHost, fallbackBase) }
         } else {
             // String format — chỉ có name
             JSResponse.getString(chapterValue)?.let { entity.name = it }

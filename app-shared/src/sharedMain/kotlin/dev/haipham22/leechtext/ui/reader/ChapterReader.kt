@@ -56,6 +56,7 @@ import dev.haipham22.leechtext.resources.Res
 import dev.haipham22.leechtext.resources.action_cancel
 import dev.haipham22.leechtext.resources.action_save
 import dev.haipham22.leechtext.resources.chapter_default_name
+import dev.haipham22.leechtext.resources.episode_default_name
 import dev.haipham22.leechtext.resources.lib_chapter_not_downloaded
 import dev.haipham22.leechtext.resources.literata_400
 import dev.haipham22.leechtext.resources.noticia_text_400
@@ -418,12 +419,19 @@ fun ChapterReader(
                     onBookmarkSaved = { bookmarkSaved = true },
                 ),
             ) {
+                val isVideoBook =
+                    remember(book.url, state.chapterText) {
+                        val grp = book.url?.let { state.pluginManager.get(it)?.group }
+                        detectChapterMediaKind(state.chapterText, grp) == ChapterMediaKind.VIDEO
+                    }
                 ReaderBottomBar(
                     idx,
                     book.size,
                     state,
-                    chapter.chapName ?: stringResource(Res.string.chapter_default_name, idx + 1),
+                    chapter.chapName
+                        ?: stringResource(if (isVideoBook) Res.string.episode_default_name else Res.string.chapter_default_name, idx + 1),
                     onPickChapter = { showChapterPicker = true },
+                    isVideo = isVideoBook,
                 )
             }
             BookmarkToast(bookmarkSaved, idx, onTimeout = { bookmarkSaved = false })
@@ -563,6 +571,7 @@ private fun ReaderBody(
     showChrome: Boolean,
     modifier: Modifier = Modifier,
     gestures: ChromeGestures? = null,
+    onPickChapter: () -> Unit = {},
 ) {
     // Fullscreen mới có tap-toggle chrome — non-fullscreen chrome luôn hiện
     val bodyModifier =
@@ -571,8 +580,13 @@ private fun ReaderBody(
         } else {
             modifier
         }
-    val pluginGroup = remember(state.selected?.url) { state.selected?.url?.let { state.pluginManager.get(it)?.group } }
+    val plugin = remember(state.selected?.url) { state.selected?.url?.let { state.pluginManager.get(it) } }
+    val pluginGroup = plugin?.group
     val mediaKind = remember(state.chapterText, pluginGroup) { detectChapterMediaKind(state.chapterText, pluginGroup) }
+    val refererOrigin = remember(state.selected?.url, plugin?.source) {
+        originRefererFor(plugin?.source ?: state.selected?.url)
+    }
+    val totalChapters = state.selected?.size ?: 0
     val comicImages = remember(state.chapterText, mediaKind) {
         if (mediaKind == ChapterMediaKind.COMIC) extractComicImageUrls(state.chapterText) else emptyList()
     }
@@ -593,12 +607,23 @@ private fun ReaderBody(
             imageUrls = comicImages,
             log = state.log,
             listState = ui.listState,
+            refererOrigin = refererOrigin,
+            hasPrevChapter = content.idx > 0,
+            hasNextChapter = content.idx < totalChapters - 1,
+            onPrevChapter = { state.changeChapter(-1) },
+            onNextChapter = { state.changeChapter(1) },
             modifier = bodyModifier,
         )
     } else if (mediaKind == ChapterMediaKind.VIDEO && videoStreams.isNotEmpty()) {
         VideoChapterView(
             streams = videoStreams,
             chapterTitle = content.chapter.chapName ?: "Tập ${content.idx + 1}",
+            episodePosition = if (totalChapters > 0) "Tập ${content.idx + 1}/$totalChapters" else null,
+            hasPrevEpisode = content.idx > 0,
+            hasNextEpisode = content.idx < totalChapters - 1,
+            onPrevEpisode = { state.changeChapter(-1) },
+            onNextEpisode = { state.changeChapter(1) },
+            onPickEpisode = onPickChapter,
             modifier = bodyModifier,
         )
     } else {
@@ -666,6 +691,7 @@ private fun ReaderContent(
                     onBookmark = visibility.onBookmarkSaved,
                     onToggleTts = callbacks.onToggleTts,
                     showTts = mediaKind == ChapterMediaKind.NOVEL,
+                    mediaKind = mediaKind,
                 ),
             )
         }
@@ -681,6 +707,7 @@ private fun ReaderContent(
                 showChrome,
                 Modifier.weight(1f),
                 callbacks.gestures,
+                onPickChapter = visibility.onPickChapter,
             )
         }
 
@@ -705,6 +732,7 @@ private fun ReaderContent(
             ),
             onRulesChange = { ui.trashRules = it },
             visibility = visibility,
+            isVideo = mediaKind == ChapterMediaKind.VIDEO,
         )
 
         // Bottom bar ‹ n/total › + tên chương (mobile) + icon chọn chương

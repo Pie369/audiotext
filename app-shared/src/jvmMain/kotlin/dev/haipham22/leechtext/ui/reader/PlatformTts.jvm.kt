@@ -3,21 +3,41 @@ package dev.haipham22.leechtext.ui.reader
 import dev.haipham22.leechtext.action.AiTtsCatalog
 import dev.haipham22.leechtext.action.AiTtsSynthesizer
 import dev.haipham22.leechtext.util.SettingsRepository
-import java.io.File
-import java.util.Locale
+import java.util.Collections
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 
 /**
- * Actual JVM (Windows 11) cho PlatformTts:
- * - Hỗ trợ AI TTS Online: ChillAudio TTS (4 giọng Việt siêu mượt), Google TTS Việt, OpenAI / Custom AI TTS.
- * - Phát MP3 native qua Windows WPF MediaPlayer (chỉnh tốc độ 0.5x–2.0x, không cần thư viện ngoài).
- * - Hỗ trợ fallback giọng hệ thống Windows SAPI (`system:...`).
+ * Actual JVM (Windows 11) cho PlatformTts — xây dựng lại hoàn toàn bộ phát âm thanh:
+ * - Giải mã MP3 thuần Java (JLayer) → phát liên tục qua 1 javax.sound.sampled.SourceDataLine
+ *   duy nhất giữ mở xuyên suốt các đoạn (KHÔNG PowerShell, KHÔNG WPF MediaPlayer, KHÔNG mở/đóng
+ *   thiết bị âm thanh giữa các dòng → triệt tiêu 100% lỗi mất 3–4 chữ đầu khi xuống dòng!).
+ * - Hỗ trợ thật cả Tốc độ (0.5x–4.0x) lẫn Độ cao (0.5–3.0) trực tiếp trên PCM (WSOLA căn pha).
+ * - Pre-fetch song song + gộp in-flight (`CompletableFuture`) + RAM cache LRU 24 đoạn → 0ms khựng!
  */
 actual object PlatformTts {
-    private val currentProcess = AtomicReference<Process?>(null)
+    private val sapiProcess = AtomicReference<Process?>(null)
     private val stopped = AtomicBoolean(false)
+    private val speakGeneration = AtomicInteger(0)
+
+    private val audioCache: MutableMap<String, ByteArray> =
+        Collections.synchronizedMap(
+            object : LinkedHashMap<String, ByteArray>(32, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean = size > 24
+            },
+        )
+
+    private val inFlight = ConcurrentHashMap<String, CompletableFuture<ByteArray>>()
+
+    private val prefetchExecutor =
+        Executors.newFixedThreadPool(3) { r ->
+            Thread(r, "Audiotext-TTS-Prefetch").apply { isDaemon = true }
+        }
 
     private val isWindows: Boolean =
         System.getProperty("os.name").orEmpty().lowercase().contains("win")
@@ -63,104 +83,148 @@ actual object PlatformTts {
         return aiVoices + sysVoices
     }
 
+    private fun isAiVoice(voiceId: String): Boolean =
+        voiceId.startsWith("chillaudio:") ||
+            voiceId.startsWith("google:") ||
+            voiceId.startsWith("openai:")
+
+    private fun fetchOrAwaitMp3(
+        chunk: String,
+        voiceId: String,
+        apiUrl: String,
+        apiKey: String,
+    ): ByteArray {
+        val key = "$voiceId|$chunk"
+        audioCache[key]?.let { return it }
+        val future =
+            inFlight.computeIfAbsent(key) {
+                CompletableFuture.supplyAsync(
+                    {
+                        try {
+                            audioCache[key]
+                                ?: AiTtsSynthesizer.synthesizeMp3(
+                                    text = chunk,
+                                    voiceId = voiceId,
+                                    rate = 1.0f,
+                                    apiUrl = apiUrl,
+                                    apiKey = apiKey,
+                                ).also { audioCache[key] = it }
+                        } finally {
+                            inFlight.remove(key)
+                        }
+                    },
+                    prefetchExecutor,
+                )
+            }
+        return future.get()
+    }
+
+    actual fun prefetch(
+        text: String,
+        rate: Float,
+        voiceId: String?,
+    ) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val settings = SettingsRepository.load()
+        val effectiveVoice = voiceId?.takeIf { it.isNotBlank() } ?: settings.ttsVoice.ifBlank { "chillaudio:BV421_vivn_streaming" }
+        if (!isAiVoice(effectiveVoice)) return
+        val maxLen = if (effectiveVoice.startsWith("google:")) 180 else settings.ttsMaxChars.coerceIn(100, 280)
+        val chunks = AiTtsSynthesizer.splitChunks(clean, maxLen)
+        for (chunk in chunks) {
+            val key = "$effectiveVoice|$chunk"
+            if (audioCache.containsKey(key) || inFlight.containsKey(key)) continue
+            inFlight.computeIfAbsent(key) {
+                CompletableFuture.supplyAsync(
+                    {
+                        try {
+                            audioCache[key]
+                                ?: AiTtsSynthesizer.synthesizeMp3(
+                                    text = chunk,
+                                    voiceId = effectiveVoice,
+                                    rate = 1.0f,
+                                    apiUrl = settings.ttsApiUrl,
+                                    apiKey = settings.ttsApiKey,
+                                ).also { audioCache[key] = it }
+                        } finally {
+                            inFlight.remove(key)
+                        }
+                    },
+                    prefetchExecutor,
+                )
+            }
+        }
+    }
+
     actual fun speak(
         text: String,
         rate: Float,
         voiceId: String?,
+        pitch: Float,
         onDone: () -> Unit,
         onError: (String) -> Unit,
     ) {
-        stop()
+        val gen = speakGeneration.incrementAndGet()
+        stopped.set(false)
+        // Hủy SAPI nếu đang chạy; với JavaPcmAudioPlayer chỉ flush nếu đang phát dở (giữ line mở nóng!)
+        sapiProcess.getAndSet(null)?.let { runCatching { it.destroyForcibly() } }
+        JavaPcmAudioPlayer.cancelCurrentIfPlaying()
+
         val clean = text.trim()
         if (clean.isEmpty()) {
             onDone()
             return
         }
-        stopped.set(false)
         val settings = SettingsRepository.load()
         val effectiveVoice = voiceId?.takeIf { it.isNotBlank() } ?: settings.ttsVoice.ifBlank { "chillaudio:BV421_vivn_streaming" }
+        val clampedRate = rate.coerceIn(0.5f, 4.0f)
+        val clampedPitch = pitch.coerceIn(0.5f, 3.0f)
 
         Thread(
             {
                 try {
-                    if (!isWindows) {
-                        onError("TTS chỉ hỗ trợ trên Windows và iOS")
-                        return@Thread
-                    }
-                    if (effectiveVoice.startsWith("chillaudio:") ||
-                        effectiveVoice.startsWith("google:") ||
-                        effectiveVoice.startsWith("openai:")
-                    ) {
-                        val mp3 =
-                            AiTtsSynthesizer.synthesizeMp3(
-                                text = clean,
-                                voiceId = effectiveVoice,
-                                rate = rate,
-                                apiUrl = settings.ttsApiUrl,
-                                apiKey = settings.ttsApiKey,
+                    if (isAiVoice(effectiveVoice)) {
+                        val maxLen = if (effectiveVoice.startsWith("google:")) 180 else settings.ttsMaxChars.coerceIn(100, 280)
+                        val chunks = AiTtsSynthesizer.splitChunks(clean, maxLen)
+                        for (chunk in chunks) {
+                            if (stopped.get() || speakGeneration.get() != gen) return@Thread
+                            val mp3 = fetchOrAwaitMp3(chunk, effectiveVoice, settings.ttsApiUrl, settings.ttsApiKey)
+                            if (stopped.get() || speakGeneration.get() != gen) return@Thread
+                            JavaPcmAudioPlayer.playMp3Blocking(
+                                mp3Bytes = mp3,
+                                speed = clampedRate,
+                                pitch = clampedPitch,
+                                isCancelled = { stopped.get() || speakGeneration.get() != gen },
                             )
-                        if (stopped.get()) return@Thread
-                        val tmpFile = File(System.getProperty("java.io.tmpdir"), "leechtext-tts-${System.nanoTime()}.mp3")
-                        tmpFile.writeBytes(mp3)
-                        try {
-                            playMp3Windows(tmpFile, rate, onDone, onError)
-                        } finally {
-                            runCatching { tmpFile.delete() }
                         }
+                        if (!stopped.get() && speakGeneration.get() == gen) onDone()
                     } else {
                         val sapiVoice = effectiveVoice.removePrefix("system:")
-                        speakSapiWindows(clean, rate, sapiVoice, onDone, onError)
+                        speakSapiWindows(clean, clampedRate, sapiVoice, gen, onDone, onError)
                     }
                 } catch (e: Exception) {
-                    if (!stopped.get()) {
+                    if (!stopped.get() && speakGeneration.get() == gen) {
                         onError(e.message ?: "Lỗi AI TTS")
                     }
                 }
             },
-            "LeechText-TTS",
+            "Audiotext-TTS",
         ).apply { isDaemon = true }.start()
-    }
-
-    private fun playMp3Windows(
-        mp3File: File,
-        rate: Float,
-        onDone: () -> Unit,
-        onError: (String) -> Unit,
-    ) {
-        val safePath = mp3File.absolutePath.replace("'", "''")
-        val speedStr = String.format(Locale.US, "%.2f", rate.coerceIn(0.5f, 2.5f))
-        val psCmd =
-            "Add-Type -AssemblyName presentationCore; " +
-                "\$p = New-Object System.Windows.Media.MediaPlayer; " +
-                "\$p.Open([Uri]'$safePath'); " +
-                "\$t = 0; while (-not \$p.NaturalDuration.HasTimeSpan -and \$t -lt 60) { Start-Sleep -Milliseconds 50; \$t++ }; " +
-                "\$p.SpeedRatio = $speedStr; " +
-                "\$p.Play(); " +
-                "if (\$p.NaturalDuration.HasTimeSpan) { " +
-                "  \$ms = [int](\$p.NaturalDuration.TimeSpan.TotalMilliseconds / $speedStr) + 150; " +
-                "  Start-Sleep -Milliseconds \$ms " +
-                "} else { Start-Sleep -Seconds 3 }; " +
-                "\$p.Stop(); \$p.Close()"
-        val proc =
-            ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-STA", "-Command", psCmd)
-                .redirectErrorStream(true)
-                .start()
-        currentProcess.set(proc)
-        val exit = proc.waitFor()
-        currentProcess.compareAndSet(proc, null)
-        if (!stopped.get()) {
-            if (exit == 0) onDone() else onError("Lỗi phát âm thanh MP3 (mã $exit)")
-        }
     }
 
     private fun speakSapiWindows(
         clean: String,
         rate: Float,
         voiceName: String?,
+        gen: Int,
         onDone: () -> Unit,
         onError: (String) -> Unit,
     ) {
-        val sapiRate = ((rate - 1.0f) * 6.0f).roundToInt().coerceIn(-8, 8)
+        if (!isWindows) {
+            onError("Giọng hệ thống chỉ hỗ trợ trên Windows và iOS")
+            return
+        }
+        val sapiRate = ((rate - 1.0f) * 4.0f).roundToInt().coerceIn(-10, 10)
         val safeVoice = voiceName?.replace("'", "''")?.trim().orEmpty()
         val selectVoiceCmd =
             if (safeVoice.isNotEmpty()) {
@@ -182,19 +246,22 @@ actual object PlatformTts {
             ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd)
                 .redirectErrorStream(true)
                 .start()
-        currentProcess.set(proc)
+        sapiProcess.set(proc)
         proc.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(clean) }
         val exit = proc.waitFor()
-        currentProcess.compareAndSet(proc, null)
-        if (!stopped.get()) {
+        sapiProcess.compareAndSet(proc, null)
+        if (!stopped.get() && speakGeneration.get() == gen) {
             if (exit == 0) onDone() else onError("TTS Windows lỗi (mã $exit)")
         }
     }
 
     actual fun stop() {
+        speakGeneration.incrementAndGet()
         stopped.set(true)
-        currentProcess.getAndSet(null)?.let { proc ->
+        sapiProcess.getAndSet(null)?.let { proc ->
             runCatching { proc.destroyForcibly() }
         }
+        JavaPcmAudioPlayer.stopAndClose()
     }
 }
+

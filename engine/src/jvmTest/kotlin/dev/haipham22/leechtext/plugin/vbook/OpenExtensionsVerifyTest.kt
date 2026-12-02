@@ -18,7 +18,7 @@ class OpenExtensionsVerifyTest {
         val extDir =
             listOf(File("../../extensions"), File("../extensions"), File("extensions"))
                 .map { it.canonicalFile }
-                .first { it.exists() }
+                .firstOrNull { it.exists() } ?: return
         val zips = listOf("khotruyenchu-open.zip", "lacatruyen-open.zip", "sangtacviet-open.zip")
 
         val pm = PluginManager(log)

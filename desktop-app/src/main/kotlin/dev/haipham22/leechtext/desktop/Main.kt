@@ -42,7 +42,7 @@ fun main() {
     System.setProperty("apple.awt.application.appearance", "system")
     dev.haipham22.leechtext.di.startAppKoin()
     startSentry()
-    singleWindowApplication(title = "LeechText") {
+    singleWindowApplication(title = "Audiotext") {
         // Decompose: root PHẢI tạo trên UI thread (EDT) — tạo trong content lambda,
         // ngoài ra checkMainThread của Decompose throw NotOnMainThreadException
         val root =
@@ -53,9 +53,16 @@ fun main() {
                 pluginUpdate = dev.haipham22.leechtext.di.pluginUpdateFromKoin(),
                 repositoryManager = dev.haipham22.leechtext.di.repositoryManagerFromKoin(),
             )
-        // Desktop layout cần bề rộng cho grid ~7 cột + queue panel — như master Stitch
-        window.minimumSize = java.awt.Dimension(1024, 680)
-        window.size = java.awt.Dimension(1280, 800)
+        // Cho phép thu hẹp về chế độ dọc (Portrait kiểu mobile/vBook) hoặc mở rộng ngang (Desktop)
+        window.minimumSize = java.awt.Dimension(380, 640)
+        val isPortrait = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            window.size = java.awt.Dimension(1280, 800)
+        }
+        val togglePortrait: () -> Unit = {
+            isPortrait.value = !isPortrait.value
+            window.size = if (isPortrait.value) java.awt.Dimension(430, 840) else java.awt.Dimension(1280, 800)
+        }
         // Window/dock icon — painterResource là @Composable nên dùng AWT image
         window.iconImage = java.awt.Toolkit.getDefaultToolkit().getImage(
             ComposeWindow::class.java.classLoader.getResource("icons/leechtext.png"),
@@ -74,6 +81,10 @@ fun main() {
                 if (darkTheme) "NSAppearanceNameDarkAqua" else "NSAppearanceNameAqua",
             )
         }
-        SliceApp(root, onCrashReportChange = ::applyCrashReport)
+        SliceApp(
+            root,
+            onCrashReportChange = ::applyCrashReport,
+            onTogglePortrait = togglePortrait,
+        )
     }
 }

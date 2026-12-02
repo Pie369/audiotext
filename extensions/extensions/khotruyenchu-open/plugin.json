@@ -1,0 +1,31 @@
+{
+  "metadata": {
+    "name": "Kho Truyện Chữ (Open)",
+    "author": "LeechText",
+    "version": 1,
+    "source": "https://khotruyenchu.fun",
+    "regexp": "(www\\.)?khotruyenchu\\.[a-z0-9-]+/.*",
+    "description": "Đọc truyện trên Kho Truyện Chữ (bản mở, hỗ trợ đổi tên miền trong Cài đặt nguồn)",
+    "locale": "vi_VN",
+    "language": "javascript",
+    "type": "novel",
+    "priority": 10
+  },
+  "config": {
+    "BASE_HOST": {
+      "title": "Tên miền (Domain)",
+      "subtitle": "Đổi sang tên miền mới khi web bị sập/đổi domain (vd: https://khotruyenchu.fun)",
+      "default": "https://khotruyenchu.fun",
+      "mode": "text"
+    }
+  },
+  "script": {
+    "home": "home.js",
+    "gen": "gen.js",
+    "search": "search.js",
+    "detail": "detail.js",
+    "page": "page.js",
+    "toc": "toc.js",
+    "chap": "chap.js"
+  }
+}

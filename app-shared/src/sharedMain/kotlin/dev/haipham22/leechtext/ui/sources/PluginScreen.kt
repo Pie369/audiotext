@@ -3,6 +3,7 @@ package dev.haipham22.leechtext.ui.sources
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -160,6 +161,7 @@ fun PluginScreen(
     }
 
     var sourceTab by remember { mutableIntStateOf(0) }
+    var selectedTypeTag by remember { mutableStateOf("all") }
     // Collapse từng category kho plugin — default chỉ mở "Tiếng Việt"
     var categoryExpanded by remember { mutableStateOf(mapOf<String, Boolean>()) }
     var showSearch by remember { mutableStateOf(false) }
@@ -257,10 +259,17 @@ fun PluginScreen(
                     Tab(selected = sourceTab == 1, onClick = { sourceTab = 1 }, text = { Text(stringResource(Res.string.sources_extensions_tab)) })
                 }
 
+                // Thanh lọc thẻ loại tiện ích kiểu vbookext.me (Tất cả / Truyện chữ / Truyện tranh / Audio / Video / Tin tức / Diễn đàn / Công cụ / AI)
+                ExtensionTypeFilterBar(
+                    selected = selectedTypeTag,
+                    onSelect = { selectedTypeTag = it },
+                )
+
                 PluginSourceList(
                     modifier = Modifier.weight(1f),
                     state = state,
                     sourceTab = sourceTab,
+                    selectedTypeTag = selectedTypeTag,
                     categoryExpanded = categoryExpanded,
                     onToggleCategory = { cat, expanded -> categoryExpanded = categoryExpanded + (cat to !expanded) },
                     onBrowse = { state.openBrowse(it.uuid ?: "") },
@@ -349,25 +358,30 @@ private fun PluginSearchSection(
 private fun PluginSourceList(
     state: PluginState,
     sourceTab: Int,
+    selectedTypeTag: String,
     categoryExpanded: Map<String, Boolean>,
     onToggleCategory: (String, Boolean) -> Unit,
     onBrowse: (PluginEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val repoList =
-        state.extensions.matchesSearch(
-            state.search,
-            { it.name },
-            { it.author },
-            { it.source },
-        )
+        state.extensions
+            .filter { matchesExtensionTypeTag(it.type, selectedTypeTag) }
+            .matchesSearch(
+                state.search,
+                { it.name },
+                { it.author },
+                { it.source },
+            )
     // Nguồn hỏng (browse fail) + nguồn không khai báo home (không browse được) → ẩn
     val installedList =
-        state.installed.matchesSearch(
-            state.search,
-            { it.name },
-            { it.source },
-        ).filter { it.name !in state.brokenSources }
+        state.installed
+            .filter { matchesInstalledGroupTag(it.group, selectedTypeTag) }
+            .matchesSearch(
+                state.search,
+                { it.name },
+                { it.source },
+            ).filter { it.name !in state.brokenSources }
     // Pinned trước — như ảnh (pin icon đưa nguồn lên đầu)
     val pinnedFirst = installedList.sortedByDescending { it.name in state.pinnedNames }
     // Nguồn chết: gom section riêng (mờ + Thử lại) thay vì ẩn hẳn — user biết
@@ -441,6 +455,79 @@ private fun PluginSourceList(
                 onToggleCategory = onToggleCategory,
             )
         }
+    }
+}
+
+/** Thanh lọc loại tiện ích giống vbookext.me: Tất cả / Truyện chữ / Truyện tranh / Audio / Video / Tin tức / Diễn đàn / Công cụ / AI. */
+@Composable
+private fun ExtensionTypeFilterBar(
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    val tags =
+        listOf(
+            "all" to "Tất cả",
+            "novel" to "Truyện chữ",
+            "comic" to "Truyện tranh",
+            "audio" to "Audio",
+            "video" to "Video",
+            "news" to "Tin tức",
+            "forum" to "Diễn đàn",
+            "tool" to "Công cụ",
+            "ai" to "AI",
+        )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        tags.forEach { (key, label) ->
+            androidx.compose.material3.FilterChip(
+                selected = selected == key,
+                onClick = { onSelect(key) },
+                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+            )
+        }
+    }
+}
+
+private fun matchesExtensionTypeTag(
+    rawType: String?,
+    tag: String,
+): Boolean {
+    if (tag == "all") return true
+    val t = rawType?.trim()?.lowercase().orEmpty()
+    return when (tag) {
+        "novel" -> t.isEmpty() || t == "novel" || t == "chinese_novel" || t == "eng_novel"
+        "comic" -> t == "comic"
+        "audio" -> t == "audio"
+        "video" -> t == "video"
+        "news" -> t == "news"
+        "forum" -> t == "forum"
+        "tool" -> t == "tool" || t == "translate" || t == "tts"
+        "ai" -> t == "ai"
+        else -> true
+    }
+}
+
+private fun matchesInstalledGroupTag(
+    rawGroup: String?,
+    tag: String,
+): Boolean {
+    if (tag == "all") return true
+    val g = rawGroup?.trim()?.lowercase().orEmpty()
+    return when (tag) {
+        "novel" -> g.isEmpty() || g == "dich" || g == "novel"
+        "comic" -> g == "truyentranh" || g == "comic"
+        "audio" -> g == "audio"
+        "video" -> g == "video"
+        "news" -> g == "news"
+        "forum" -> g == "forum"
+        "tool" -> g == "tool" || g == "translate" || g == "tts"
+        "ai" -> g == "ai"
+        else -> true
     }
 }
 
@@ -615,6 +702,36 @@ private fun LazyListScope.extensionsTab(
             installed != null && repoV != null && (curV == null || repoV > curV) && ext.path !in state.encryptedPaths
         }
     val fresh = deduped.filter { state.findInstalled(it) == null }
+    val vbookExtUrl = dev.haipham22.leechtext.plugin.vbook.VBookRepositoryClient.VBOOKEXT_CATALOG_URL
+    if (state.repos.none { it.link == vbookExtUrl }) {
+        item {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Kho tổng vbookext.me", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Thêm 774+ tiện ích Truyện chữ, Truyện tranh, Phim/Video, Audio, AI...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Button(
+                    onClick = {
+                        state.newRepoUrl = vbookExtUrl
+                        state.addRepo()
+                    },
+                ) { Text("Cài kho tổng") }
+            }
+        }
+    }
     if (upgradable.isNotEmpty()) {
         item { SectionHeader(categoryLabel("upgrade", upgradable.size), true) { } }
         // "Cập nhật tất cả" — 260905 owner: cài batch mọi bản mới, không tap từng row
@@ -681,6 +798,20 @@ private fun RepoManagerSection(state: PluginState) {
             Button(onClick = { state.addRepo() }) { Text(stringResource(Res.string.action_add)) }
         }
         Spacer(Modifier.height(8.dp))
+        val vbookExtUrl = dev.haipham22.leechtext.plugin.vbook.VBookRepositoryClient.VBOOKEXT_CATALOG_URL
+        val hasVbookExt = state.repos.any { it.link == vbookExtUrl }
+        if (!hasVbookExt) {
+            Button(
+                onClick = {
+                    state.newRepoUrl = vbookExtUrl
+                    state.addRepo()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Cài kho tổng vbookext.me (774+ tiện ích)")
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         val pickLocalTitle = stringResource(dev.haipham22.leechtext.resources.Res.string.sources_install_local)
         OutlinedButton(
             onClick = {
@@ -1575,33 +1706,73 @@ private fun PreviewChapterReader(state: AddBookState) {
             }
         }
         if (state.fetchingChapter) LinearProgressIndicator(Modifier.fillMaxWidth())
-        // Strip HTML như ChapterReader — nội dung TextLoader là HTML thô
-        val paragraphs = remember(state.previewText) { toParagraphs(state.previewText) }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (paragraphs.isEmpty() && !state.fetchingChapter) {
-                Text(
-                    stringResource(Res.string.addbook_chapter_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        val pluginGroup = remember(state.properties?.url) { state.properties?.url?.let { state.pluginManager.get(it)?.group } }
+        val mediaKind = remember(state.previewText, pluginGroup) {
+            dev.haipham22.leechtext.ui.reader.detectChapterMediaKind(state.previewText, pluginGroup)
+        }
+        val comicImages = remember(state.previewText, mediaKind) {
+            if (mediaKind == dev.haipham22.leechtext.ui.reader.ChapterMediaKind.COMIC) {
+                dev.haipham22.leechtext.ui.reader.extractComicImageUrls(state.previewText)
+            } else {
+                emptyList()
+            }
+        }
+        val videoStreams = remember(state.previewText, mediaKind) {
+            if (mediaKind == dev.haipham22.leechtext.ui.reader.ChapterMediaKind.VIDEO) {
+                dev.haipham22.leechtext.ui.reader.extractVideoStreams(state.previewText)
+            } else {
+                emptyList()
+            }
+        }
+        when {
+            mediaKind == dev.haipham22.leechtext.ui.reader.ChapterMediaKind.COMIC && comicImages.isNotEmpty() -> {
+                val comicListState = remember(idx) { androidx.compose.foundation.lazy.LazyListState() }
+                dev.haipham22.leechtext.ui.reader.ComicChapterView(
+                    imageUrls = comicImages,
+                    log = state.log,
+                    listState = comicListState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
-            // Lỗi fetch chương (đã localize qua UiText) — hiện đỏ ngay trong reader
-            state.previewError?.let {
-                Text(
-                    it.asString(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+
+            mediaKind == dev.haipham22.leechtext.ui.reader.ChapterMediaKind.VIDEO && videoStreams.isNotEmpty() -> {
+                dev.haipham22.leechtext.ui.reader.VideoChapterView(
+                    streams = videoStreams,
+                    chapterTitle = chapters.getOrNull(idx)?.chapName ?: "Tập ${idx + 1}",
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
-            paragraphs.forEach { p ->
-                Text(p, style = MaterialTheme.typography.bodyMedium)
+
+            else -> {
+                // Strip HTML như ChapterReader — nội dung TextLoader là HTML thô
+                val paragraphs = remember(state.previewText) { toParagraphs(state.previewText) }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (paragraphs.isEmpty() && !state.fetchingChapter) {
+                        Text(
+                            stringResource(Res.string.addbook_chapter_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    // Lỗi fetch chương (đã localize qua UiText) — hiện đỏ ngay trong reader
+                    state.previewError?.let {
+                        Text(
+                            it.asString(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    paragraphs.forEach { p ->
+                        Text(p, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
         }
     }

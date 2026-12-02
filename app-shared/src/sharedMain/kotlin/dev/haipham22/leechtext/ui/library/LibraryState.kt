@@ -524,24 +524,88 @@ class LibraryState(
         }
     }
 
-    /** Mở nội dung chương (raw/<id>.txt) để xem/sửa. Ghi vị trí đọc cuối. */
+    /**
+     * Mở nội dung chương (giống vBook):
+     * - Nếu đã có file raw/<id>.txt → đọc tức thì (offline).
+     * - Nếu chưa tải → TỰ ĐỘNG tải trực tiếp online từ web, lưu cache rồi hiển thị/đọc TTS ngay!
+     * - Tự pre-fetch ngầm chương kế tiếp (index + 1) để chuyển chương và nghe TTS liên tục không khựng.
+     */
     fun openChapter(index: Int) {
         val book = selected ?: return
         val chapter = book.chapList?.getOrNull(index) ?: return
         editingIndex = index
+        chapterText = ""
+        message = null
         // changeChapter đi qua đây — Reader đã top thì KHÔNG re-push (reset page)
         if (stack.value.active.configuration !is LibraryConfig.Reader) {
             navigation.push(LibraryConfig.Reader)
         }
         scope.launch {
-            // Đọc/ghi file raw — blocking IO (dogfood: mở chương đứng app)
-            val text =
+            val cached =
                 withContext(IoDispatcher) {
                     runCatching { fs.write(fileIn(book.savePath, LASTREAD_FILE)) { writeUtf8(index.toString()) } }
-                    fileIn(book.savePath, "raw/${chapter.id}.txt").readTextOrNull() ?: ""
+                    fileIn(book.savePath, "raw/${chapter.id}.txt").readTextOrNull().orEmpty()
                 }
-            chapterText = text
-            if (text.isEmpty()) message = UiText.Res(Res.string.lib_chapter_not_downloaded)
+            if (cached.isNotBlank()) {
+                if (editingIndex == index) chapterText = cached
+            } else {
+                // Tự động tải online ngay (không bắt user bấm nút "Tải chương này")
+                busy = true
+                try {
+                    val fetched =
+                        withContext(IoDispatcher) {
+                            val plugin = pluginManager.get(book.url ?: "") ?: return@withContext ""
+                            val raw =
+                                dev.haipham22.leechtext.plugin.js.loader.TextLoader
+                                    .with(plugin, log)
+                                    .load(chapter.url)
+                                    .orEmpty()
+                            if (raw.isNotBlank()) {
+                                val rawDir = fileIn(book.savePath, "raw")
+                                runCatching { fs.createDirectories(rawDir) }
+                                runCatching { fs.write(rawDir / "${chapter.id}.txt") { writeUtf8(raw) } }
+                                chapter.completed = true
+                                runCatching { saveHistory(book, log) }
+                            }
+                            raw
+                        }
+                    if (editingIndex == index) {
+                        chapterText = fetched
+                        if (fetched.isBlank()) {
+                            message = UiText.Res(Res.string.lib_chapter_not_downloaded)
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (editingIndex == index) {
+                        message = uiTextOf(e)
+                    }
+                } finally {
+                    busy = false
+                }
+            }
+
+            // Pre-fetch ngầm chương kế tiếp để chuyển chương / nghe TTS tự động không phải chờ
+            val nextChapter = book.chapList?.getOrNull(index + 1)
+            if (nextChapter != null) {
+                scope.launch(IoDispatcher) {
+                    runCatching {
+                        val nextPath = fileIn(book.savePath, "raw/${nextChapter.id}.txt")
+                        if (!fs.exists(nextPath)) {
+                            val plugin = pluginManager.get(book.url ?: "") ?: return@runCatching
+                            val raw =
+                                dev.haipham22.leechtext.plugin.js.loader.TextLoader
+                                    .with(plugin, log)
+                                    .load(nextChapter.url)
+                                    .orEmpty()
+                            if (raw.isNotBlank()) {
+                                fs.createDirectories(fileIn(book.savePath, "raw"))
+                                fs.write(nextPath) { writeUtf8(raw) }
+                                nextChapter.completed = true
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

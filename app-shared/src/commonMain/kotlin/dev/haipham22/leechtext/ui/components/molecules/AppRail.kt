@@ -38,6 +38,8 @@ fun AppRail(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    extraBottomItem: RailItem? = null,
+    onExtraBottomClick: () -> Unit = {},
     bottomItem: RailItem? = null,
     onBottomClick: () -> Unit = {},
 ) {
@@ -54,7 +56,7 @@ fun AppRail(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "L",
+                    "A",
                     fontFamily = DisplayFont(),
                     fontWeight = FontWeight.Bold,
                     fontSize = 22.sp,
@@ -76,9 +78,14 @@ fun AppRail(
                 items.forEachIndexed { i, item ->
                     RailButton(item, i == selected) { onSelect(i) }
                 }
-                if (bottomItem != null) {
+                if (extraBottomItem != null || bottomItem != null) {
                     Spacer(Modifier.weight(1f))
-                    RailButton(bottomItem, active = false, onClick = onBottomClick)
+                    if (extraBottomItem != null) {
+                        RailButton(extraBottomItem, active = false, onClick = onExtraBottomClick)
+                    }
+                    if (bottomItem != null) {
+                        RailButton(bottomItem, active = false, onClick = onBottomClick)
+                    }
                 }
             }
         }

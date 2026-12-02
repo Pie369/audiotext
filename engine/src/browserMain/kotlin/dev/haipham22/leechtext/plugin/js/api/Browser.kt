@@ -36,10 +36,17 @@ class Browser private constructor(
             if (sharedPlaywright == null) {
                 synchronized(this) {
                     if (sharedPlaywright == null) {
-                        log.add("[Browser] Starting Playwright (first run downloads Chromium)...")
+                        log.add("[Browser] Starting Playwright (skip Chromium download when system Chrome/Edge exists)...")
+                        val env = HashMap<String, String>(System.getenv())
+                        // Không tải 200MB Chromium của Playwright khi máy đã có Chrome/Edge sẵn (Windows/macOS)
+                        env["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
                         sharedPlaywright =
                             com.microsoft.playwright.Playwright
-                                .create()
+                                .create(
+                                    com.microsoft.playwright.Playwright
+                                        .CreateOptions()
+                                        .setEnv(env),
+                                )
                     }
                 }
             }
@@ -54,12 +61,14 @@ class Browser private constructor(
         @JvmStatic
         fun create(log: EngineLogger): Browser = Browser(log)
 
-        /** Xóa automation artifact mà Cloudflare check (webdriver, plugins, chrome.runtime). */
+        /** Xóa automation artifact mà Cloudflare & chống bot (như STV) check. */
         private const val STEALTH_JS = """
             Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
             Object.defineProperty(navigator, 'plugins', {get: () => [1, 2, 3, 4, 5]});
             Object.defineProperty(navigator, 'languages', {get: () => ['vi-VN', 'vi', 'en-US', 'en']});
-            window.chrome = window.chrome || {runtime: {}};
+            Object.defineProperty(window, 'outerWidth', {get: () => window.innerWidth || 1366});
+            Object.defineProperty(window, 'outerHeight', {get: () => window.innerHeight || 768});
+            window.chrome = window.chrome || {runtime: {}, app: {}, csi: () => {}, loadTimes: () => {}};
         """
 
         private fun cookieFile() = java.io.File(EnginePaths.dataDir.toFile(), "tools/browser-cookies.json")
@@ -101,18 +110,35 @@ class Browser private constructor(
             val launchOpts =
                 com.microsoft.playwright.BrowserType
                     .LaunchOptions()
-                    // Headful — CF managed challenge loop vô hạn với headless (dù Chrome thật
-                    // + stealth). Cửa sổ hiện ~5-10s/lần cho tới khi cookie clearance được sync.
-                    .setHeadless(false)
-            // Chrome thật (channel) pass CF tốt hơn Chromium của Playwright.
-            // ponytail: detect theo macOS path; thêm Linux/Windows khi port platform khác.
-            if (java.io.File("/Applications/Google Chrome.app").exists()) {
-                launchOpts.setChannel("chrome")
+                    .setHeadless(true)
+                    .setArgs(
+                        listOf(
+                            "--disable-blink-features=AutomationControlled",
+                            "--window-size=1366,768",
+                        ),
+                    )
+            // Tự nhận diện Chrome / Microsoft Edge có sẵn trên Windows 11, macOS, Linux
+            // → chạy ngay không cần tải 200MB Chromium của Playwright!
+            val isWindows = System.getProperty("os.name").orEmpty().lowercase().contains("win")
+            when {
+                java.io.File("/Applications/Google Chrome.app").exists() -> launchOpts.setChannel("chrome")
+                isWindows &&
+                    listOf(
+                        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+                        "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+                    ).any { java.io.File(it).exists() } -> launchOpts.setChannel("chrome")
+                isWindows &&
+                    listOf(
+                        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+                        "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+                    ).any { java.io.File(it).exists() } -> launchOpts.setChannel("msedge")
             }
             browserInstance = pw.chromium().launch(launchOpts)
             val ctxOptions =
                 com.microsoft.playwright.Browser
                     .NewContextOptions()
+                    .setViewportSize(1366, 768)
+                    .setLocale("vi-VN")
             // CF gắn clearance cookie với UA — dùng cùng UA với OkHttp để cookie tái sử dụng được
             ctxOptions.setUserAgent(userAgent ?: EngineConfig.USER_AGENT)
             context = browserInstance!!.newContext(ctxOptions)
@@ -136,6 +162,7 @@ class Browser private constructor(
     }
 
     /** Navigate + đợi load. timeout ms (default 10s). Trả JSDocument. */
+    @JvmOverloads
     fun launch(
         url: String,
         timeout: Int = 10_000,
@@ -146,10 +173,13 @@ class Browser private constructor(
                 url,
                 com.microsoft.playwright.Page
                     .NavigateOptions()
-                    .setWaitUntil(com.microsoft.playwright.options.WaitUntilState.NETWORKIDLE),
+                    .setWaitUntil(com.microsoft.playwright.options.WaitUntilState.DOMCONTENTLOADED)
+                    .setTimeout(timeout.toDouble()),
             )
             log.add("[Browser] Launched: $url")
             waitForChallengeClear(timeout.toLong())
+            // Di chuột thật (isTrusted=true) để kích hoạt script nạp nội dung trên các web chống bot (như Sáng Tác Việt)
+            runCatching { p.mouse().move(240.0, 260.0) }
             return html(timeout)
         } catch (e: Exception) {
             log.add("[Browser] Launch failed: ${e.message}")
@@ -229,6 +259,7 @@ class Browser private constructor(
     }
 
     /** Lấy HTML hiện tại. timeout ms. Trả JSDocument. */
+    @JvmOverloads
     @Suppress("UnusedParameter") // vBook API compat — timeout toàn cục lo
     fun html(timeout: Int = 5_000): Any? = try {
         val p = ensurePage()
@@ -241,6 +272,7 @@ class Browser private constructor(
     }
 
     /** Thực thi JS trong page, trả kết quả. */
+    @JvmOverloads
     @Suppress("UnusedParameter") // vBook API compat
     fun callJs(
         script: String,
@@ -256,6 +288,7 @@ class Browser private constructor(
     }
 
     /** Lấy giá trị JS variable (vd "window.__TOKEN__"). */
+    @JvmOverloads
     fun getVariable(
         name: String,
         timeout: Int = 5_000,

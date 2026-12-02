@@ -68,7 +68,7 @@ private suspend fun fetchCoverBitmap(
                 url.startsWith("/") || url.startsWith(FILE_URL_PREFIX) ->
                     FileSystem.SYSTEM.read(url.removePrefix(FILE_URL_PREFIX).toPath()) { readByteArray() }
 
-                else -> Http(log).get(url).bytes()
+                else -> Http(log).get(url.substringBefore("#").trim()).bytes()
             }
         if (bytes != null && bytes.size > 0) decodeImageBitmap(bytes) else null
     }.getOrNull()

@@ -42,7 +42,20 @@ internal actual fun httpExecute(
 
     CLIENT.newCall(request).execute().use { response: Response ->
         val headers = HashMap<String, String>()
-        for (name in response.headers.names()) headers[name] = response.header(name) ?: ""
+        for (name in response.headers.names()) {
+            headers[name] = response.header(name) ?: ""
+        }
+        // Gộp TẤT CẢ các header Set-Cookie (nhiều site Laravel như TruyenVN gửi XSRF-TOKEN + session riêng biệt,
+        // HTTP/2 trả tên chữ thường "set-cookie" → bản cũ bị ghi đè / mất cookie → lỗi HTTP 419!)
+        val allSetCookies = response.headers("Set-Cookie")
+        if (allSetCookies.isNotEmpty()) {
+            val merged =
+                allSetCookies
+                    .map { it.substringBefore(';').trim() }
+                    .filter { it.contains('=') }
+                    .joinToString("; ")
+            if (merged.isNotEmpty()) headers["Set-Cookie"] = merged
+        }
         // X-Final-Url cho Html.parseUrl baseUri (URL cuối sau redirect)
         headers["X-Final-Url"] = response.request.url.toString()
         return HttpResult(

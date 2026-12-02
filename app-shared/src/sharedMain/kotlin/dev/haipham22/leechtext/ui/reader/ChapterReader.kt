@@ -295,7 +295,16 @@ fun ChapterReader(
 
     var showDisplay by remember { mutableStateOf(false) }
     var showChapterPicker by remember { mutableStateOf(false) }
-    var ttsActive by remember { mutableStateOf(false) }
+    val globalTts = LocalGlobalTts.current
+    val activeTtsHighlight =
+        if (globalTts != null && globalTts.active && globalTts.book?.url == book.url && globalTts.chapterIndex == idx) {
+            globalTts.highlight
+        } else {
+            null
+        }
+    LaunchedEffect(book.url, idx, state.chapterText) {
+        globalTts?.syncChapterTextIfMatching(book, idx, state.chapterText, trashRules)
+    }
 
     // Toast xác nhận bookmark (dogfood 260906 — bấm xong chỉ thấy icon đổ màu, mù nghĩa)
     var bookmarkSaved by remember { mutableStateOf(false) }
@@ -335,6 +344,16 @@ fun ChapterReader(
     if (paged) auto.enabled = false // paged không auto-scroll — tắt khi đổi mode
     AutoScrollLoop(auto, state, listState, idx, book.chapList?.size ?: 0, paused = autoPaused(editMode, paged, showDisplay, showChapterPicker, showAddRule))
 
+    // Cố định đoạn đang highlight TTS ở chính giữa màn hình đọc (không dính sát mép trên)
+    LaunchedEffect(activeTtsHighlight, paged) {
+        val hl = activeTtsHighlight
+        if (hl != null && !paged) {
+            val vpHeight = listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset
+            val centerOffset = if (vpHeight > 0) -(vpHeight * 38 / 100) else -240
+            runCatching { listState.animateScrollToItem(index = hl.paragraphIndex + 1, scrollOffset = centerOffset) }
+        }
+    }
+
     val scheme = ReaderBg.fromKey(display.bgKey).scheme()
     // Focus cho phím tắt — reader không có node focusable nào thì onPreviewKeyEvent
     // không bao giờ nhận key (Escape/←/→ chết, breaker 260906)
@@ -369,13 +388,16 @@ fun ChapterReader(
                     chapter,
                     idx,
                     paragraphs = paragraphs,
+                    ttsHighlight = activeTtsHighlight,
                 ),
                 ui,
                 ReaderUiFlags(editMode, fullscreen, chromeVisible),
                 ReaderUiCallbacks(
                     onToggleFullscreen = ::toggleFullscreen,
                     onEditChange = { editMode = it },
-                    onToggleTts = { ttsActive = !ttsActive },
+                    onToggleTts = {
+                        globalTts?.toggleOrStart(book, idx, state.chapterText, trashRules)
+                    },
                     gestures =
                     ChromeGestures(
                         onToggle = {
@@ -402,21 +424,6 @@ fun ChapterReader(
                     state,
                     chapter.chapName ?: stringResource(Res.string.chapter_default_name, idx + 1),
                     onPickChapter = { showChapterPicker = true },
-                )
-            }
-            if (ttsActive && !editMode) {
-                ReaderTtsBar(
-                    paragraphs = paragraphs,
-                    chapterIndex = idx,
-                    chapterCount = book.chapList?.size ?: 0,
-                    onNextChapter = { state.changeChapter(1) },
-                    onParagraphChange = { pIdx ->
-                        if (!paged) {
-                            scope.launch { runCatching { listState.animateScrollToItem(pIdx + 1) } }
-                        }
-                    },
-                    onClose = { ttsActive = false },
-                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
             BookmarkToast(bookmarkSaved, idx, onTimeout = { bookmarkSaved = false })
@@ -564,13 +571,34 @@ private fun ReaderBody(
         } else {
             modifier
         }
-    if (ui.paged) {
+    val pluginGroup = remember(state.selected?.url) { state.selected?.url?.let { state.pluginManager.get(it)?.group } }
+    val mediaKind = remember(state.chapterText, pluginGroup) { detectChapterMediaKind(state.chapterText, pluginGroup) }
+    val comicImages = remember(state.chapterText, mediaKind) {
+        if (mediaKind == ChapterMediaKind.COMIC) extractComicImageUrls(state.chapterText) else emptyList()
+    }
+    val videoStreams = remember(state.chapterText, mediaKind) {
+        if (mediaKind == ChapterMediaKind.VIDEO) extractVideoStreams(state.chapterText) else emptyList()
+    }
+    if (ui.paged && mediaKind == ChapterMediaKind.NOVEL) {
         ReaderPagedBody(
             state,
             content,
             ui.display,
             ui.pagedState,
             showChrome,
+            modifier = bodyModifier,
+        )
+    } else if (mediaKind == ChapterMediaKind.COMIC && comicImages.isNotEmpty()) {
+        ComicChapterView(
+            imageUrls = comicImages,
+            log = state.log,
+            listState = ui.listState,
+            modifier = bodyModifier,
+        )
+    } else if (mediaKind == ChapterMediaKind.VIDEO && videoStreams.isNotEmpty()) {
+        VideoChapterView(
+            streams = videoStreams,
+            chapterTitle = content.chapter.chapName ?: "Tập ${content.idx + 1}",
             modifier = bodyModifier,
         )
     } else {
@@ -617,6 +645,8 @@ private fun ReaderContent(
     Column(Modifier.fillMaxSize()) {
         // Luôn hiện thanh tiêu đề khi chương trống (chưa tải) để không bao giờ bị kẹt không có nút Quay lại
         val showChrome = !flags.fullscreen || flags.chromeVisible || flags.editMode || content.paragraphs.isEmpty()
+        val pluginGroup = remember(state.selected?.url) { state.selected?.url?.let { state.pluginManager.get(it)?.group } }
+        val mediaKind = remember(state.chapterText, pluginGroup) { detectChapterMediaKind(state.chapterText, pluginGroup) }
         if (showChrome) {
             // Header 56dp + hairline progress theo scroll (paged: theo trang)
             ReaderTopChrome(
@@ -635,6 +665,7 @@ private fun ReaderContent(
                     onPickChapter = visibility.onPickChapter,
                     onBookmark = visibility.onBookmarkSaved,
                     onToggleTts = callbacks.onToggleTts,
+                    showTts = mediaKind == ChapterMediaKind.NOVEL,
                 ),
             )
         }
@@ -707,6 +738,7 @@ internal data class ReaderChapterContent(
     val chapter: dev.haipham22.leechtext.models.Chapter,
     val idx: Int,
     val paragraphs: List<String>,
+    val ttsHighlight: TtsHighlight? = null,
 )
 
 /** Body khi đọc (không edit): render các đoạn văn, bôi đen copy được.
@@ -797,17 +829,44 @@ private fun ReaderParagraphs(
                 readerNotDownloadedItem(state, idx)
             }
             items(paragraphs.size) { i ->
-                Text(
-                    paragraphs[i].trim(),
-                    style =
+                val rawText = paragraphs[i].trim()
+                val hl = content.ttsHighlight?.takeIf { it.paragraphIndex == i }
+                val textStyle =
                     MaterialTheme.typography.bodyLarge.copy(
                         fontSize = display.fontSize.sp,
                         lineHeight = (display.fontSize * display.lineHeight).sp,
                         fontFamily = fontFamily,
-                    ),
-                    color = fgColor ?: Color.Unspecified,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
+                    )
+                if (hl != null) {
+                    val start = hl.charRange.first.coerceIn(0, rawText.length)
+                    val end = (hl.charRange.last + 1).coerceIn(start, rawText.length)
+                    val annotated =
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            append(rawText)
+                            if (end > start) {
+                                addStyle(
+                                    androidx.compose.ui.text.SpanStyle(
+                                        background = Color(0xFF81C7F5).copy(alpha = 0.45f),
+                                    ),
+                                    start = start,
+                                    end = end,
+                                )
+                            }
+                        }
+                    Text(
+                        annotated,
+                        style = textStyle,
+                        color = fgColor ?: Color.Unspecified,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                } else {
+                    Text(
+                        rawText,
+                        style = textStyle,
+                        color = fgColor ?: Color.Unspecified,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
             }
         }
     }

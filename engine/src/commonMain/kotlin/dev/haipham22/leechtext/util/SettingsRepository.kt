@@ -49,6 +49,10 @@ data class AppSettings(
     val themeColor: String = "#263238",
     val ttsVoice: String = "chillaudio:BV421_vivn_streaming",
     val ttsRate: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
+    val ttsSplitMode: String = "paragraph",
+    val ttsFocusMode: Boolean = false,
+    val ttsMaxChars: Int = 260,
     val ttsApiUrl: String = "https://api.openai.com/v1/audio/speech",
     val ttsApiKey: String = "",
     val githubRepo: String = "Pie369/audiotext",
@@ -148,6 +152,10 @@ object SettingsRepository {
                         brokenSources = settings.brokenSources
                         ttsVoice = settings.ttsVoice
                         ttsRate = settings.ttsRate
+                        ttsPitch = settings.ttsPitch
+                        ttsSplitMode = settings.ttsSplitMode
+                        ttsFocusMode = settings.ttsFocusMode
+                        ttsMaxChars = settings.ttsMaxChars
                         ttsApiUrl = settings.ttsApiUrl
                         ttsApiKey = settings.ttsApiKey
                         githubRepo = settings.githubRepo
@@ -246,7 +254,11 @@ object SettingsRepository {
                     encryptedPluginPaths = other.encryptedPaths ?: emptyList(),
                     brokenSources = other.brokenSources ?: emptyList(),
                     ttsVoice = other.ttsVoice.ifBlank { "chillaudio:BV421_vivn_streaming" },
-                    ttsRate = other.ttsRate.coerceIn(0.5f, 2.5f),
+                    ttsRate = other.ttsRate.coerceIn(0.5f, 4.0f),
+                    ttsPitch = other.ttsPitch.coerceIn(0.5f, 3.0f),
+                    ttsSplitMode = other.ttsSplitMode.takeIf { it == "sentence" } ?: "paragraph",
+                    ttsFocusMode = other.ttsFocusMode,
+                    ttsMaxChars = other.ttsMaxChars.coerceIn(100, 400),
                     ttsApiUrl = other.ttsApiUrl.ifBlank { "https://api.openai.com/v1/audio/speech" },
                     ttsApiKey = other.ttsApiKey,
                     githubRepo = other.githubRepo.ifBlank { "Pie369/audiotext" },

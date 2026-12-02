@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "name": "Sáng Tác Việt (Open)",
+    "author": "LeechText",
+    "version": 3,
+    "source": "https://sangtacviet.com",
+    "regexp": "(www\\.)?sangtacviet\\.[a-z0-9-]+/.*",
+    "description": "Đọc truyện trên Sáng Tác Việt (bản mở, hỗ trợ đổi tên miền trong Cài đặt nguồn)",
+    "locale": "vi_VN",
+    "language": "javascript",
+    "type": "novel",
+    "priority": 10
+  },
+  "config": {
+    "BASE_HOST": {
+      "title": "Tên miền (Domain)",
+      "subtitle": "Đổi sang tên miền mới khi web bị sập/đổi domain (vd: https://sangtacviet.com hoặc https://sangtacviet.vip)",
+      "default": "https://sangtacviet.com",
+      "mode": "text"
+    }
+  },
+  "script": {
+    "home": "home.js",
+    "gen": "gen.js",
+    "search": "search.js",
+    "detail": "detail.js",
+    "toc": "toc.js",
+    "chap": "chap.js"
+  }
+}

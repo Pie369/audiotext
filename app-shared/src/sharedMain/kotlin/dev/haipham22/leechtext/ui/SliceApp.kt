@@ -15,16 +15,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Source
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -63,6 +69,7 @@ fun SliceApp(
     root: RootComponent,
     modifier: Modifier = Modifier,
     onCrashReportChange: (Boolean) -> Unit = {},
+    onTogglePortrait: (() -> Unit)? = null,
 ) {
     // N5 i18n: ngôn ngữ từ setting.json → override locale string resources cho
     // toàn app; đổi ngôn ngữ trong Cài đặt cập nhật state này → mọi stringResource
@@ -77,8 +84,13 @@ fun SliceApp(
     }
     WithAppKoin {
         ProvideAppLanguage(language) {
-            SliceAppContent(root, modifier, onCrashReportChange) {
-                language = if (it == "en") "en" else "vi"
+            CompositionLocalProvider(
+                dev.haipham22.leechtext.ui.reader.LocalGlobalTts provides root.tts,
+                dev.haipham22.leechtext.ui.reader.LocalWindowOrientationToggle provides onTogglePortrait,
+            ) {
+                SliceAppContent(root, modifier, onCrashReportChange, onTogglePortrait) {
+                    language = if (it == "en") "en" else "vi"
+                }
             }
         }
     }
@@ -90,6 +102,7 @@ private fun SliceAppContent(
     root: RootComponent,
     modifier: Modifier = Modifier,
     onCrashReportChange: (Boolean) -> Unit = {},
+    onTogglePortrait: (() -> Unit)? = null,
     onLanguageChange: (String) -> Unit = {},
 ) {
     val tab = root.tab
@@ -148,9 +161,10 @@ private fun SliceAppContent(
                         queue,
                         onCrashReportChange,
                         onLanguageChange,
+                        onTogglePortrait,
                     ) { root.tab = it }
                 } else {
-                    // Compact (mobile master): bottom nav 5 tab — Thư viện / Cập nhật / Lịch sử / Nguồn / Khác
+                    // Compact (mobile / portrait): bottom nav 5 tab — Thư viện / Cập nhật / Lịch sử / Nguồn / Khác
                     SliceAppCompact(
                         tab,
                         fullscreen,
@@ -158,7 +172,16 @@ private fun SliceAppContent(
                         queue,
                         onCrashReportChange,
                         onLanguageChange,
+                        onTogglePortrait,
                     ) { root.tab = it }
+                }
+                // Trình phát Audio TTS toàn cục — nổi trên MỌI màn hình (Thư viện, Nguồn, Lịch sử, Cài đặt, Reader),
+                // tiếp tục đọc xuyên suốt khi thoát chương và kéo thả tự do tới mọi cạnh màn hình!
+                if (root.tts.active) {
+                    dev.haipham22.leechtext.ui.reader.ReaderTtsOverlay(
+                        tts = root.tts,
+                        syncLibrary = root.library,
+                    )
                 }
             }
         } // Surface gốc
@@ -183,6 +206,7 @@ private fun SliceAppWide(
     queue: QueueUi,
     onCrashReportChange: (Boolean) -> Unit,
     onLanguageChange: (String) -> Unit,
+    onTogglePortrait: (() -> Unit)?,
     onSelectTab: (Int) -> Unit,
 ) {
     androidx.compose.runtime.CompositionLocalProvider(
@@ -192,6 +216,13 @@ private fun SliceAppWide(
             if (!fullscreen) {
                 AppRail(
                     items = navRailItems(queue.activeCount),
+                    extraBottomItem =
+                    if (onTogglePortrait != null) {
+                        RailItem("Chuyển dọc / ngang", Icons.Filled.ScreenRotation)
+                    } else {
+                        null
+                    },
+                    onExtraBottomClick = { onTogglePortrait?.invoke() },
                     bottomItem = RailItem(stringResource(Res.string.settings_title), Icons.Filled.Settings),
                     selected = if (tab in 0..3) tab else -1,
                     onSelect = onSelectTab,
@@ -234,7 +265,7 @@ private fun SliceAppWide(
     } // CompositionLocalProvider queue panel
 }
 
-/** Layout hẹp (mobile): bottom nav 5 tab — Thư viện / Cập nhật / Lịch sử / Nguồn / Khác. */
+/** Layout hẹp (mobile / chế độ dọc trên Desktop): bottom nav 5 tab — Thư viện / Cập nhật / Lịch sử / Nguồn / Khác. */
 @Composable
 private fun SliceAppCompact(
     tab: Int,
@@ -243,6 +274,7 @@ private fun SliceAppCompact(
     queue: QueueUi,
     onCrashReportChange: (Boolean) -> Unit,
     onLanguageChange: (String) -> Unit,
+    onTogglePortrait: (() -> Unit)?,
     onSelectTab: (Int) -> Unit,
 ) {
     Scaffold(
@@ -266,6 +298,20 @@ private fun SliceAppCompact(
         // statusBarsPadding DUY NHẤT ở đây — màn con không tự pad nữa
         Box(Modifier.fillMaxSize().padding(padding).statusBarsPadding()) {
             SliceTabs(tab, root, queue, onCrashReportChange, onLanguageChange) { onSelectTab(0) }
+            // Nút chuyển nhanh lại giao diện ngang trên Windows Desktop khi đang ở chế độ dọc
+            if (onTogglePortrait != null && !fullscreen) {
+                SmallFloatingActionButton(
+                    onClick = onTogglePortrait,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                    contentColor = MaterialTheme.colorScheme.primary,
+                ) {
+                    Icon(
+                        Icons.Filled.ScreenRotation,
+                        contentDescription = "Chuyển giao diện ngang / dọc",
+                    )
+                }
+            }
         }
     }
 }

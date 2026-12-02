@@ -141,13 +141,19 @@ class VBookToLeechTextConverter {
         }
     }
 
-    /** Type vBook ("novel"/"comic") → group LeechText. */
+    /** Type vBook ("novel"/"comic"/"video"/"audio"/"news"/"forum"/"tool"/"ai") → group Audiotext. */
     private fun mapTypeToGroup(type: String?): String {
         if (type.isNullOrEmpty()) return "dich" // default group
 
         return when (type.lowercase()) {
-            "novel" -> "dich"
+            "novel", "chinese_novel", "eng_novel" -> "dich"
             "comic" -> "truyentranh"
+            "video" -> "video"
+            "audio" -> "audio"
+            "news" -> "news"
+            "forum" -> "forum"
+            "translate", "tts", "tool" -> "tool"
+            "ai" -> "ai"
             else -> "dich"
         }
     }

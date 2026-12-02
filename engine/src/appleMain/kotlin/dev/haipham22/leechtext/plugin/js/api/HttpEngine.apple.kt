@@ -35,6 +35,15 @@ internal actual fun httpExecute(
     for (name in response.headers.names()) {
         headers[name] = response.headers[name] ?: ""
     }
+    val allSetCookies = response.headers.getAll("Set-Cookie").orEmpty()
+    if (allSetCookies.isNotEmpty()) {
+        val merged =
+            allSetCookies
+                .map { it.substringBefore(';').trim() }
+                .filter { it.contains('=') }
+                .joinToString("; ")
+        if (merged.isNotEmpty()) headers["Set-Cookie"] = merged
+    }
     HttpResult(
         code = response.status.value,
         message = response.status.description,

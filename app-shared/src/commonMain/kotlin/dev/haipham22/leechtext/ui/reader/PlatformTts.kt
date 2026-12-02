@@ -1,6 +1,6 @@
 package dev.haipham22.leechtext.ui.reader
 
-/** Thông tin giọng đọc TTS của hệ thống (Windows SAPI / iOS AVSpeechSynthesizer). */
+/** Thông tin giọng đọc TTS của hệ thống / AI (ChillAudio / Google / OpenAI / SAPI / AVSpeech). */
 data class TtsVoice(
     val id: String,
     val name: String,
@@ -9,17 +9,25 @@ data class TtsVoice(
 
 /**
  * Text-to-Speech đa nền tảng (Windows 11 + iOS).
- * Đọc từng đoạn văn bản bất đồng bộ; gọi [onDone] khi đọc xong (không gọi nếu bị [stop]).
+ * Hỗ trợ pre-fetch đoạn tiếp theo để đọc liên tục không bị ngắt quãng, tốc độ 0.5x–4.0x.
  */
 expect object PlatformTts {
-    /** Danh sách giọng đọc có sẵn trên máy (ưu tiên tiếng Việt lên đầu). */
+    /** Danh sách giọng đọc có sẵn (AI TTS tiếng Việt ưu tiên lên đầu). */
     fun listVoices(): List<TtsVoice>
 
-    /** Đọc đoạn [text] với tốc độ [rate] (0.5f..2.0f, mặc định 1.0f) và giọng [voiceId]. */
+    /** Tổng hợp trước âm thanh của đoạn kế tiếp vào cache RAM (không phát) để chuyển đoạn mượt 0ms. */
+    fun prefetch(
+        text: String,
+        rate: Float = 1.0f,
+        voiceId: String? = null,
+    )
+
+    /** Đọc đoạn [text] với tốc độ [rate] (0.5f..4.0f), độ cao [pitch] (0.5f..3.0f) và giọng [voiceId]. */
     fun speak(
         text: String,
         rate: Float = 1.0f,
         voiceId: String? = null,
+        pitch: Float = 1.0f,
         onDone: () -> Unit,
         onError: (String) -> Unit,
     )

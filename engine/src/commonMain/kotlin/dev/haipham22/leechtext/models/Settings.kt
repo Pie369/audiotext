@@ -67,6 +67,10 @@ data class Settings(
         /** Giọng đọc AI TTS mặc định (vd: chillaudio:BV421_vivn_streaming, google:vi, openai:nova, system:...). */
         @SerialName("tts_voice") var ttsVoice: String = "chillaudio:BV421_vivn_streaming",
         @SerialName("tts_rate") var ttsRate: Float = 1.0f,
+        @SerialName("tts_pitch") var ttsPitch: Float = 1.0f,
+        @SerialName("tts_split_mode") var ttsSplitMode: String = "paragraph",
+        @SerialName("tts_focus_mode") var ttsFocusMode: Boolean = false,
+        @SerialName("tts_max_chars") var ttsMaxChars: Int = 260,
         @SerialName("tts_api_url") var ttsApiUrl: String = "https://api.openai.com/v1/audio/speech",
         @SerialName("tts_api_key") var ttsApiKey: String = "",
         /** Repo GitHub kiểm tra & tự động cập nhật (mặc định Pie369/audiotext). */

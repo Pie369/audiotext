@@ -99,6 +99,26 @@ internal fun LanguageSection(
 ) {
     // Giao diện app: system/light/dark — áp ngay qua AppThemePref, persist setting.json
     ThemeSettingRow()
+    val toggleOrientation = dev.haipham22.leechtext.ui.reader.LocalWindowOrientationToggle.current
+    if (toggleOrientation != null) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Bố cục cửa sổ (Dọc / Ngang)", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Chuyển nhanh giữa khung dọc kiểu điện thoại (430×840) và khung ngang (1280×800)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            OutlinedButton(onClick = toggleOrientation) {
+                Text("Đổi Dọc / Ngang")
+            }
+        }
+    }
     // Tên ngôn ngữ giữ nguyên dạng endonym (không dịch theo locale đang chọn)
     val options = listOf("vi" to stringResource(Res.string.lang_name_vi), "en" to stringResource(Res.string.lang_name_en))
     val current = options.firstOrNull { it.first == settings.language } ?: options.first()

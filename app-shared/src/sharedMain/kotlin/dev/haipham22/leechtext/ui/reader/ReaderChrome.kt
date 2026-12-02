@@ -192,6 +192,7 @@ internal data class ReaderHeaderActions(
     val onPickChapter: () -> Unit = {},
     val onBookmark: () -> Unit = {},
     val onToggleTts: () -> Unit = {},
+    val showTts: Boolean = true,
 )
 
 /**
@@ -260,11 +261,13 @@ private fun HeaderActionsRow(
             modifier = Modifier.semantics { contentDescription = displayLabel },
         )
     }
-    IconButton(onClick = actions.onToggleTts) {
-        Icon(
-            Icons.Filled.Headphones,
-            contentDescription = stringResource(dev.haipham22.leechtext.resources.Res.string.tts_start),
-        )
+    if (actions.showTts) {
+        IconButton(onClick = actions.onToggleTts) {
+            Icon(
+                Icons.Filled.Headphones,
+                contentDescription = stringResource(dev.haipham22.leechtext.resources.Res.string.tts_start),
+            )
+        }
     }
     if (!compact) {
         IconButton(onClick = actions.onToggleFullscreen) {
@@ -679,13 +682,6 @@ internal fun ReaderBottomBar(
                     modifier = Modifier.weight(1f),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
-                IconButton(onClick = onPickChapter) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.MenuBook,
-                        contentDescription = stringResource(Res.string.book_chapter_list),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 IconButton(onClick = { state.changeChapter(1) }, enabled = idx < total - 1) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(Res.string.cd_next_chapter))
                 }
@@ -725,7 +721,12 @@ private fun ChapterPickerDialog(
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 )
+                val listState =
+                    androidx.compose.foundation.lazy.rememberLazyListState(
+                        initialFirstVisibleItemIndex = if (query.isBlank()) (idx - 2).coerceAtLeast(0) else 0,
+                    )
                 androidx.compose.foundation.lazy.LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxWidth().height(420.dp),
                 ) {
                     items(visible.size) { vi ->

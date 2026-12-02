@@ -29,8 +29,9 @@ import platform.darwin.dispatch_get_main_queue
 
 /**
  * Actual iOS cho PlatformTts:
- * - Hỗ trợ AI TTS Online (ChillAudio 4 giọng Việt, Google TTS, OpenAI/Custom AI TTS) phát MP3 qua AVAudioPlayer.
- * - Hỗ trợ fallback giọng hệ thống iOS AVSpeechSynthesizer (`system:...`).
+ * - AI TTS Online (ChillAudio 4 giọng Việt, Google TTS, OpenAI/Custom AI TTS) + pre-fetch cache.
+ * - Phát từng chunk MP3 độc lập qua AVAudioPlayer (không ghép file MP3 → không cắt chữ).
+ * - Fallback giọng hệ thống iOS AVSpeechSynthesizer (`system:...`).
  */
 @OptIn(ExperimentalForeignApi::class)
 actual object PlatformTts {
@@ -38,6 +39,7 @@ actual object PlatformTts {
     private var audioPlayer: AVAudioPlayer? = null
     private var currentOnDone: (() -> Unit)? = null
     private var stoppedManually = false
+    private val audioCache = LinkedHashMap<String, ByteArray>()
 
     private val speechDelegate =
         object : NSObject(), AVSpeechSynthesizerDelegateProtocol {
@@ -71,6 +73,11 @@ actual object PlatformTts {
         synthesizer.delegate = speechDelegate
     }
 
+    private fun isAiVoice(voiceId: String): Boolean =
+        voiceId.startsWith("chillaudio:") ||
+            voiceId.startsWith("google:") ||
+            voiceId.startsWith("openai:")
+
     actual fun listVoices(): List<TtsVoice> {
         val aiVoices =
             AiTtsCatalog.VOICES.map { v ->
@@ -90,10 +97,44 @@ actual object PlatformTts {
         return aiVoices + sysVoices
     }
 
+    actual fun prefetch(
+        text: String,
+        rate: Float,
+        voiceId: String?,
+    ) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val settings = SettingsRepository.load()
+        val effectiveVoice = voiceId?.takeIf { it.isNotBlank() } ?: settings.ttsVoice.ifBlank { "chillaudio:BV421_vivn_streaming" }
+        if (!isAiVoice(effectiveVoice)) return
+        val maxLen = if (effectiveVoice.startsWith("google:")) 180 else settings.ttsMaxChars.coerceIn(100, 280)
+        val firstChunk = AiTtsSynthesizer.splitChunks(clean, maxLen).firstOrNull() ?: return
+        val key = "$effectiveVoice|$firstChunk"
+        if (audioCache.containsKey(key)) return
+
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT.toLong(), 0u)) {
+            runCatching {
+                val mp3 =
+                    AiTtsSynthesizer.synthesizeMp3(
+                        text = firstChunk,
+                        voiceId = effectiveVoice,
+                        rate = 1.0f,
+                        apiUrl = settings.ttsApiUrl,
+                        apiKey = settings.ttsApiKey,
+                    )
+                dispatch_async(dispatch_get_main_queue()) {
+                    if (audioCache.size > 8) audioCache.remove(audioCache.keys.first())
+                    audioCache[key] = mp3
+                }
+            }
+        }
+    }
+
     actual fun speak(
         text: String,
         rate: Float,
         voiceId: String?,
+        pitch: Float,
         onDone: () -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -105,56 +146,15 @@ actual object PlatformTts {
         }
         val settings = SettingsRepository.load()
         val effectiveVoice = voiceId?.takeIf { it.isNotBlank() } ?: settings.ttsVoice.ifBlank { "chillaudio:BV421_vivn_streaming" }
-
         stoppedManually = false
-        if (effectiveVoice.startsWith("chillaudio:") ||
-            effectiveVoice.startsWith("google:") ||
-            effectiveVoice.startsWith("openai:")
-        ) {
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT.toLong(), 0u)) {
-                try {
-                    val mp3 =
-                        AiTtsSynthesizer.synthesizeMp3(
-                            text = clean,
-                            voiceId = effectiveVoice,
-                            rate = rate,
-                            apiUrl = settings.ttsApiUrl,
-                            apiKey = settings.ttsApiKey,
-                        )
-                    if (stoppedManually) return@dispatch_async
-                    dispatch_async(dispatch_get_main_queue()) {
-                        if (stoppedManually) return@dispatch_async
-                        runCatching {
-                            val session = AVAudioSession.sharedInstance()
-                            session.setCategory(AVAudioSessionCategoryPlayback, error = null)
-                            session.setActive(true, error = null)
-                            val nsData =
-                                mp3.usePinned { pinned ->
-                                    NSData.create(bytes = pinned.addressOf(0), length = mp3.size.toULong())
-                                }
-                            val player = AVAudioPlayer(data = nsData, error = null)
-                            player.delegate = audioDelegate
-                            player.enableRate = true
-                            player.rate = rate.coerceIn(0.5f, 2.0f)
-                            audioPlayer = player
-                            currentOnDone = onDone
-                            player.play()
-                        }.onFailure {
-                            onError(it.message ?: "iOS AI TTS playback error")
-                        }
-                    }
-                } catch (e: Exception) {
-                    if (!stoppedManually) {
-                        dispatch_async(dispatch_get_main_queue()) {
-                            onError(e.message ?: "Lỗi AI TTS")
-                        }
-                    }
-                }
-            }
+
+        if (isAiVoice(effectiveVoice)) {
+            val maxLen = if (effectiveVoice.startsWith("google:")) 180 else settings.ttsMaxChars.coerceIn(100, 280)
+            val chunks = AiTtsSynthesizer.splitChunks(clean, maxLen)
+            playAiChunksSequentially(chunks, 0, effectiveVoice, rate, settings.ttsApiUrl, settings.ttsApiKey, onDone, onError)
             return
         }
 
-        // Giọng hệ thống iOS AVSpeechSynthesizer
         runCatching {
             val session = AVAudioSession.sharedInstance()
             session.setCategory(AVAudioSessionCategoryPlayback, error = null)
@@ -174,10 +174,83 @@ actual object PlatformTts {
                     AVSpeechUtteranceMinimumSpeechRate,
                     AVSpeechUtteranceMaximumSpeechRate,
                 )
+            utterance.pitchMultiplier = pitch.coerceIn(0.5f, 2.0f)
             currentOnDone = onDone
             synthesizer.speakUtterance(utterance)
         }.onFailure {
             onError(it.message ?: "iOS TTS error")
+        }
+    }
+
+    private fun playAiChunksSequentially(
+        chunks: List<String>,
+        index: Int,
+        voiceId: String,
+        rate: Float,
+        apiUrl: String,
+        apiKey: String,
+        onDone: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        if (stoppedManually) return
+        if (index >= chunks.size) {
+            onDone()
+            return
+        }
+        val chunk = chunks[index]
+        val key = "$voiceId|$chunk"
+        val cached = audioCache[key]
+
+        fun playBytes(mp3: ByteArray) {
+            if (stoppedManually) return
+            runCatching {
+                val session = AVAudioSession.sharedInstance()
+                session.setCategory(AVAudioSessionCategoryPlayback, error = null)
+                session.setActive(true, error = null)
+                val nsData =
+                    mp3.usePinned { pinned ->
+                        NSData.create(bytes = pinned.addressOf(0), length = mp3.size.toULong())
+                    }
+                val player = AVAudioPlayer(data = nsData, error = null)
+                player.delegate = audioDelegate
+                player.enableRate = true
+                player.rate = rate.coerceIn(0.5f, 2.0f)
+                audioPlayer = player
+                currentOnDone = {
+                    playAiChunksSequentially(chunks, index + 1, voiceId, rate, apiUrl, apiKey, onDone, onError)
+                }
+                player.play()
+            }.onFailure {
+                onError(it.message ?: "iOS AI TTS playback error")
+            }
+        }
+
+        if (cached != null) {
+            playBytes(cached)
+        } else {
+            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT.toLong(), 0u)) {
+                try {
+                    val mp3 =
+                        AiTtsSynthesizer.synthesizeMp3(
+                            text = chunk,
+                            voiceId = voiceId,
+                            rate = 1.0f,
+                            apiUrl = apiUrl,
+                            apiKey = apiKey,
+                        )
+                    dispatch_async(dispatch_get_main_queue()) {
+                        if (audioCache.size > 8) audioCache.remove(audioCache.keys.first())
+                        audioCache[key] = mp3
+                        playBytes(mp3)
+                    }
+                } catch (e: Exception) {
+                    if (!stoppedManually) {
+                        dispatch_async(dispatch_get_main_queue()) {
+                            onError(e.message ?: "Lỗi AI TTS")
+                        }
+                    }
+                }
+            }
         }
     }
 

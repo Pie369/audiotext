@@ -35,6 +35,7 @@ class RootComponent(
     val library = LibraryState(libraryCtx, log, pluginManager)
     val plugin = PluginState(pluginCtx, log, pluginManager, pluginUpdate, repositoryManager)
     val queue = DownloadQueueState(queueCtx, log, pluginManager)
+    val tts = dev.haipham22.leechtext.ui.reader.GlobalTtsState(log, pluginManager)
 
     var tab by mutableIntStateOf(initialTab)
 }

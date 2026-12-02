@@ -159,12 +159,19 @@ class ListLoader private constructor(
         val entity = ChapterEntity(id = index)
 
         if (chapterValue is Map<*, *>) {
+            // Bỏ qua item phân nhóm server (vd kkphim trả {name: "Vietsub", type: "section"} không có url)
+            val itemType = JSResponse.getString(chapterValue["type"])
+            if (itemType.equals("section", ignoreCase = true) && chapterValue["url"] == null && chapterValue["link"] == null) {
+                return null
+            }
             JSResponse.getString(chapterValue["name"])?.let {
                 entity.name = it
             }
-            JSResponse.getString(chapterValue["url"])?.let {
-                entity.url = it
-            }
+            val chapUrl =
+                JSResponse.getString(chapterValue["url"])
+                    ?: JSResponse.getString(chapterValue["link"])
+                    ?: JSResponse.getString(chapterValue["data"])
+            chapUrl?.let { entity.url = it }
         } else {
             // String format — chỉ có name
             JSResponse.getString(chapterValue)?.let { entity.name = it }

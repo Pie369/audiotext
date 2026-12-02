@@ -76,7 +76,10 @@ class Http(
 
     fun body(body: String?): Http {
         requestBody = (body ?: "").encodeToByteArray()
-        bodyContentType = "application/json; charset=utf-8"
+        // Giữ nguyên Content-Type mà plugin đã đặt trong headers (vd application/x-www-form-urlencoded trên TruyenVN!)
+        val explicitCt = headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value
+        bodyContentType = explicitCt ?: "application/json; charset=utf-8"
+        invalidate()
         return this
     }
 
@@ -235,6 +238,9 @@ class Http(
         -1
     }
 
+    /** vBook API compat: response.status (property getter trên Rhino). */
+    fun getStatus(): Int = statusCode()
+
     fun ok(): Boolean = statusCode() in 200..399
 
     fun statusMessage(): String = try {
@@ -249,8 +255,12 @@ class Http(
         emptyMap()
     }
 
+    /** vBook API compat: response.headers (property getter trên Rhino). */
+    fun getHeaders(): Map<String, String> = responseHeaders()
+
     fun header(name: String): String? = try {
-        executedResult().headers[name]
+        val h = executedResult().headers
+        h[name] ?: h.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
     } catch (e: Exception) {
         null
     }

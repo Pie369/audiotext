@@ -28,6 +28,8 @@ class VBookRepositoryClient(
         private const val DEFAULT_REGISTRY =
             "https://raw.githubusercontent.com/Darkrai9x/vbook-extensions/master/repository.json"
 
+        const val VBOOKEXT_CATALOG_URL = "https://www.vbookext.me/api/catalog.json"
+
         private const val CACHE_TTL_MS = 30 * 60 * 1000L // 30 minutes
 
         // Memory-bounded cache
@@ -247,17 +249,20 @@ class VBookRepositoryClient(
     private fun parseRepository(json: String): VBookRepositoryData = try {
         val root = Json.parseToJsonElement(json).jsonObject
 
-        // Metadata
-        val metadata = root["metadata"] as? JsonObject
+        // Metadata (hỗ trợ cả plugin.json truyền thống lẫn kho tổng vbookext.me { plugin: { metadata, data } })
+        val pluginObj = root["plugin"] as? JsonObject
+        val metadata = (root["metadata"] as? JsonObject) ?: (pluginObj?.get("metadata") as? JsonObject)
         val author =
-            (metadata?.get("author") as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: "Unknown"
+            (metadata?.get("author") as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: "vBookExt"
         val description =
             (metadata?.get("description") as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: ""
 
-        // Data array (extensions) — absent → rỗng (không throw như Gson behavior)
-        val dataArray = root["data"] as? JsonArray
+        // Data array (extensions) — hỗ trợ cả root.data lẫn root.plugin.data (vbookext.me)
+        val dataArray = (root["data"] as? JsonArray) ?: (pluginObj?.get("data") as? JsonArray)
         val extensions: List<VBookExtensionEntity> =
-            dataArray?.let { LeechJson.decodeFromJsonElement<List<VBookExtensionEntity>>(it) } ?: ArrayList()
+            dataArray?.let { arr ->
+                arr.mapNotNull { el -> runCatching { LeechJson.decodeFromJsonElement<VBookExtensionEntity>(el) }.getOrNull() }
+            } ?: ArrayList()
 
         VBookRepositoryData(author, description, extensions)
     } catch (e: Exception) {

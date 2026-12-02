@@ -65,8 +65,11 @@ kotlin {
             // UpdateCheck parse JSON GitHub API (parseToJsonElement — không cần compiler plugin)
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
         }
-        // JVM-only actuals (ImageDecoder/ShareFile/PlatformDownload desktop) —
-        // nằm src/jvmMain, compile riêng cho desktop target
+        // JVM-only actuals (ImageDecoder/ShareFile/PlatformDownload/JavaPcmAudioPlayer desktop)
+        jvmMain.dependencies {
+            // Giải mã MP3 thuần Java (105KB, 0 native DLL) → phát PCM liên tục qua SourceDataLine
+            implementation("javazoom:jlayer:1.0.1")
+        }
         jvmTest.dependencies {
             implementation(libs.compose.ui.test)
             implementation(compose.desktop.currentOs) // skiko native cho offscreen render

@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "name": "La Cà Truyện (Open)",
+    "author": "LeechText",
+    "version": 4,
+    "source": "https://lacatruyen.email",
+    "regexp": "(www\\.)?lacatruyen\\.[a-z0-9-]+/.*",
+    "description": "Đọc truyện trên La Cà Truyện (bản mở, hỗ trợ đổi tên miền trong Cài đặt nguồn)",
+    "locale": "vi_VN",
+    "language": "javascript",
+    "type": "novel",
+    "priority": 10
+  },
+  "config": {
+    "BASE_HOST": {
+      "title": "Tên miền (Domain)",
+      "subtitle": "Đổi sang tên miền mới khi web bị sập/đổi domain (vd: https://lacatruyen.email)",
+      "default": "https://lacatruyen.email",
+      "mode": "text"
+    }
+  },
+  "script": {
+    "home": "home.js",
+    "gen": "gen.js",
+    "search": "search.js",
+    "detail": "detail.js",
+    "toc": "toc.js",
+    "chap": "chap.js"
+  }
+}

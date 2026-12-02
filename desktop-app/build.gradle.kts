@@ -27,21 +27,21 @@ compose.desktop {
         mainClass = project.property("app.mainClass").toString() // nguồn: gradle.properties
         // Gradle daemon set java.awt.headless=true và JavaExec kế thừa — Compose cần display thật
         // apple.awt.application.name — macOS menu bar hiện tên app thay "MainKt"
-        jvmArgs("-Djava.awt.headless=false", "-Dapple.awt.application.name=LeechText")
+        jvmArgs("-Djava.awt.headless=false", "-Dapple.awt.application.name=Audiotext")
         nativeDistributions {
             targetFormats(
                 TargetFormat.Dmg, // macOS
                 TargetFormat.Msi, // Windows
                 TargetFormat.Deb, // Linux
             )
-            packageName = "leechtext" // deb bắt buộc lowercase
+            packageName = "Audiotext"
             packageVersion = project.property("app.version").toString() // nguồn duy nhất: gradle.properties
-            vendor = "haipham22"
-            description = "LeechText — tải truyện từ nguồn plugin vBook"
+            vendor = "Pie369"
+            description = "Audiotext - Multiplatform novel reader and AI audiobook player (Pie369)"
             macOS { iconFile.set(rootProject.file("desktop-app/src/main/resources/icons/leechtext.icns")) }
             windows {
                 iconFile.set(rootProject.file("desktop-app/src/main/resources/icons/leechtext.ico"))
-                menuGroup = "LeechText"
+                menuGroup = "Audiotext"
                 shortcut = true
                 dirChooser = true
                 upgradeUuid = "8f4b6e2a-9c71-4d3b-a125-3e7c9f01b4d2"
@@ -59,7 +59,7 @@ compose.desktop {
 val fatJar = tasks.register<Jar>("fatJar") {
     // Tên pin kèm version — project không set version nên default là
     // "leechtext-desktop.jar" (không dash), CI smoke glob expect dash
-    archiveFileName.set("leechtext-desktop-${project.property("app.version")}.jar")
+    archiveFileName.set("audiotext-desktop-${project.property("app.version")}.jar")
     manifest { attributes["Main-Class"] = "dev.haipham22.leechtext.desktop.MainKt" }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/versions/9/module-info.class", "module-info.class")

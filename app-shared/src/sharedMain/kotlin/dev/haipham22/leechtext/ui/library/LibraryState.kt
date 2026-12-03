@@ -196,6 +196,7 @@ class LibraryState(
     // Editor nội dung chương (yêu cầu owner 2026-08-23) — index trong chapList
     var editingIndex by mutableStateOf<Int?>(null)
     var chapterText by mutableStateOf("")
+    private var openChapterJob: kotlinx.coroutines.Job? = null
     private val scope = coroutineScope(scopeDispatcher)
 
     // ── Navigation (Decompose ChildStack): Grid → Detail → Reader ──
@@ -540,14 +541,15 @@ class LibraryState(
         if (stack.value.active.configuration !is LibraryConfig.Reader) {
             navigation.push(LibraryConfig.Reader)
         }
-        scope.launch {
+        openChapterJob?.cancel()
+        openChapterJob = scope.launch {
             val cached =
                 withContext(IoDispatcher) {
                     runCatching { fs.write(fileIn(book.savePath, LASTREAD_FILE)) { writeUtf8(index.toString()) } }
                     fileIn(book.savePath, "raw/${chapter.id}.txt").readTextOrNull().orEmpty()
                 }
             if (cached.isNotBlank()) {
-                if (editingIndex == index) chapterText = cached
+                if (selected?.url == book.url && editingIndex == index) chapterText = cached
             } else {
                 // Tự động tải online ngay (không bắt user bấm nút "Tải chương này")
                 busy = true
@@ -566,7 +568,7 @@ class LibraryState(
                             }
                             raw to loader.lastError
                         }
-                    if (editingIndex == index) {
+                    if (selected?.url == book.url && editingIndex == index) {
                         chapterText = fetched
                         if (fetched.isBlank()) {
                             message =
@@ -578,11 +580,13 @@ class LibraryState(
                         }
                     }
                 } catch (e: Exception) {
-                    if (editingIndex == index) {
+                    if (selected?.url == book.url && editingIndex == index) {
                         message = uiTextOf(e)
                     }
                 } finally {
-                    busy = false
+                    if (selected?.url == book.url && editingIndex == index) {
+                        busy = false
+                    }
                 }
             }
 

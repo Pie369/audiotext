@@ -57,6 +57,22 @@ data class AppSettings(
     val ttsApiKey: String = "",
     val githubRepo: String = "Pie369/audiotext",
     val githubToken: String = "",
+    val uiStyle: String = "material3",
+    val accentColor: String = "#0288D1",
+    val liquidGlassMode: String = "translucent",
+    val appBackground: String = "none",
+    val amoledDark: Boolean = false,
+    val drivingMode: Boolean = false,
+    val drivingDimScreen: Boolean = true,
+    val googleClientId: String = "",
+    val googleClientSecret: String = "",
+    val googleAccessToken: String = "",
+    val googleRefreshToken: String = "",
+    val googleTokenExpiry: Long = 0L,
+    val googleUserEmail: String = "",
+    val syncKeepCount: Int = 5,
+    val syncAutoEnabled: Boolean = false,
+    val syncLastBackupTime: Long = 0L,
 ) {
     companion object {
         const val DEFAULT_USER_AGENT =
@@ -160,6 +176,22 @@ object SettingsRepository {
                         ttsApiKey = settings.ttsApiKey
                         githubRepo = settings.githubRepo
                         githubToken = settings.githubToken
+                        uiStyle = settings.uiStyle
+                        accentColor = settings.accentColor
+                        liquidGlassMode = settings.liquidGlassMode
+                        appBackground = settings.appBackground
+                        amoledDark = settings.amoledDark
+                        drivingMode = settings.drivingMode
+                        drivingDimScreen = settings.drivingDimScreen
+                        googleClientId = settings.googleClientId
+                        googleClientSecret = settings.googleClientSecret
+                        googleAccessToken = settings.googleAccessToken
+                        googleRefreshToken = settings.googleRefreshToken
+                        googleTokenExpiry = settings.googleTokenExpiry
+                        googleUserEmail = settings.googleUserEmail
+                        syncKeepCount = settings.syncKeepCount
+                        syncAutoEnabled = settings.syncAutoEnabled
+                        syncLastBackupTime = settings.syncLastBackupTime
                     }
             }
         LeechJsonPretty.encodeToString(model).writeTo(settingFile().toString(), log = dev.haipham22.leechtext.log.platformEngineLogger())
@@ -263,6 +295,22 @@ object SettingsRepository {
                     ttsApiKey = other.ttsApiKey,
                     githubRepo = other.githubRepo.ifBlank { "Pie369/audiotext" },
                     githubToken = other.githubToken,
+                    uiStyle = other.uiStyle.takeIf { it in setOf("material3", "liquid_glass", "flat", "eink") } ?: "material3",
+                    accentColor = other.accentColor.ifBlank { "#0288D1" },
+                    liquidGlassMode = other.liquidGlassMode.takeIf { it in setOf("translucent", "tinted") } ?: "translucent",
+                    appBackground = other.appBackground.takeIf { it in setOf("none", "soft", "warm") } ?: "none",
+                    amoledDark = other.amoledDark,
+                    drivingMode = other.drivingMode,
+                    drivingDimScreen = other.drivingDimScreen,
+                    googleClientId = other.googleClientId,
+                    googleClientSecret = other.googleClientSecret,
+                    googleAccessToken = other.googleAccessToken,
+                    googleRefreshToken = other.googleRefreshToken,
+                    googleTokenExpiry = other.googleTokenExpiry,
+                    googleUserEmail = other.googleUserEmail,
+                    syncKeepCount = other.syncKeepCount.coerceIn(1, 20),
+                    syncAutoEnabled = other.syncAutoEnabled,
+                    syncLastBackupTime = other.syncLastBackupTime,
                 )
         }
         return s

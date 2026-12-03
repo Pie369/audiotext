@@ -469,7 +469,7 @@ actual class JsSandbox internal actual constructor(
               var lastHtml = '';
               var lastErr = null;
               var closed = false;
-              var defaultReadyJs = "(function(){ var el = document.querySelector(\"[id^='cld-']\"); if (el && (el.innerText||'').trim().length > 80) return '1'; var mc = document.getElementById('maincontent'); if (mc) { var t = (mc.innerText||'').trim(); if (t.length > 100 && t.indexOf('Nhấp vào để tải') === -1 && t.indexOf('Đang tải nội dung') === -1) return '1'; } return ''; })()";
+              var defaultReadyJs = "(function(){ var bodyText = (document.body && document.body.innerText) || ''; var hasCaptcha = !!(document.querySelector('iframe[src*=\"turnstile\"], iframe[src*=\"recaptcha\"], .g-recaptcha, .h-captcha, #captcha') || (bodyText.indexOf('Xác thực') !== -1 && (bodyText.indexOf('Captcha') !== -1 || bodyText.indexOf('mã xác nhận') !== -1 || bodyText.indexOf('Mã xác thực') !== -1))); if (hasCaptcha) return ''; var m = window.location.pathname.match(/\\/truyen\\/[^\\/]+\\/\\d+\\/([^\\/]+)\\/([^\\/]+)/); var el = m ? (document.getElementById('cld-' + m[1] + '-' + m[2]) || document.querySelector(\"[id^='cld-'][id$='-\" + m[2] + \"']\")) : document.querySelector(\"[id^='cld-']\"); if (el && (el.innerText||'').trim().length > 80) return '1'; var mc = document.getElementById('maincontent'); if (mc) { var t = (mc.innerText||'').trim(); if (t.length > 100 && t.indexOf('Nhấp vào để tải') === -1 && t.indexOf('Đang tải nội dung') === -1 && t.indexOf('Vui lòng xác nhận') === -1) return '1'; } return ''; })()";
               function loadUrl(u, timeoutMs) {
                 lastErr = null;
                 closed = false;

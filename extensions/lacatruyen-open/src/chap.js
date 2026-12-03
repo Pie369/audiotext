@@ -13,7 +13,12 @@ function getCookie() {
     var c = "";
     try { if (typeof COOKIE !== "undefined" && COOKIE) c = String(COOKIE); } catch (e) {}
     if (!c) { try { if (typeof localConfig !== "undefined") c = localConfig.getItem("COOKIE") || ""; } catch (e) {} }
-    return c.trim();
+    c = c.replace(/[\r\n]+/g, " ").trim();
+    c = c.replace(/^cookie\s*:\s*/i, "").trim();
+    if ((c.charAt(0) === '"' && c.charAt(c.length - 1) === '"') || (c.charAt(0) === "'" && c.charAt(c.length - 1) === "'")) {
+        c = c.substring(1, c.length - 1).trim();
+    }
+    return c;
 }
 
 function getMirrors() {
@@ -227,29 +232,89 @@ function aesSaltedDecrypt(b64, pass) {
     }
 }
 
-var LACA_KEY = "T5Vv41K5zJBHhtODBnOTdrl3shZVEPqzb16Hzfuh4J5tWrb0";
+var LACA_KEYS = [
+    "T5Vv41K5zJBHhtODBnOTdrl3shZVEPqzb16Hzfuh4J5tWrb0",
+    "G5sA7dL2K9fV3hQ1Zr8wX6pR0jN4uYtM7iC3vB9oS6xE2qLK-mKasbbZ"
+];
 
-function decryptFullChapter(pp) {
+function tryDecryptWithKey(pp, baseKey) {
     if (!pp || !pp.chapter || !pp.rs || !pp.ri) return "";
     try {
-        var ri = aesSaltedDecrypt(pp.ri, LACA_KEY);
-        if (!ri || !pp.rs[ri]) return "";
-        var rsVal = aesSaltedDecrypt(pp.rs[ri], LACA_KEY);
+        var ri = aesSaltedDecrypt(pp.ri, baseKey);
+        if (!ri) return "";
+        ri = String(ri).trim();
+
+        // pp.rs có thể là object { "0": "U2FsdGVk...", ... } hoặc chuỗi JSON mã hóa
+        var rsVal = "";
+        if (typeof pp.rs === "string") {
+            var rsJson = aesSaltedDecrypt(pp.rs, baseKey);
+            if (rsJson) {
+                var rsObj = JSON.parse(rsJson);
+                if (rsObj && rsObj[ri] !== undefined) rsVal = String(rsObj[ri]);
+            }
+        } else if (pp.rs && pp.rs[ri] !== undefined) {
+            var rawRs = String(pp.rs[ri]);
+            rsVal = rawRs.indexOf("U2FsdGVk") === 0 ? aesSaltedDecrypt(rawRs, baseKey) : rawRs;
+        }
         if (!rsVal) return "";
+
+        // Xây dựng các ứng viên suffix từ comment_count (mã hóa hoặc số nguyên)
+        var suffixes = [];
         var cc = pp.comment_count;
-        var ccSuffix = (cc === undefined || cc === null) ? "" : String(cc);
-        var outerKey = String(rsVal) + ccSuffix;
-        var encContent = aesSaltedDecrypt(pp.chapter.content, outerKey) || (pp.contentEncrypt ? String(pp.contentEncrypt) : "");
-        if (!encContent) return "";
-        if (pp.chapter.key_encrypt) {
-            var innerKey = aesSaltedDecrypt(pp.chapter.key_encrypt, outerKey);
-            if (innerKey) {
-                var full = aesSaltedDecrypt(encContent, innerKey);
-                if (full && full.trim().length > 40) return full;
+        if (cc !== undefined && cc !== null) {
+            var ccStr = String(cc);
+            if (ccStr.indexOf("U2FsdGVk") === 0) {
+                var decCc = aesSaltedDecrypt(ccStr, baseKey);
+                if (decCc !== "") suffixes.push(String(decCc));
+            }
+            suffixes.push(ccStr);
+        }
+        suffixes.push("", "0");
+
+        var seen = {};
+        for (var sIdx = 0; sIdx < suffixes.length; sIdx++) {
+            var suf = suffixes[sIdx];
+            if (seen[suf]) continue;
+            seen[suf] = true;
+            var outerKey = String(rsVal) + suf;
+
+            // 1. Cơ chế chính thức từ chapter/[slug].js:
+            //    innerKey = decrypt(chapter.key_encrypt, outerKey)
+            //    full     = decrypt(chapter.content, innerKey)
+            if (pp.chapter.key_encrypt) {
+                var innerKey = aesSaltedDecrypt(pp.chapter.key_encrypt, outerKey);
+                if (innerKey) {
+                    if (pp.chapter.content) {
+                        var full = aesSaltedDecrypt(pp.chapter.content, innerKey);
+                        if (full && full.trim().length > 40 && full.indexOf("U2FsdGVk") !== 0) return full;
+                    }
+                    if (pp.contentEncrypt) {
+                        var full2 = aesSaltedDecrypt(pp.contentEncrypt, innerKey);
+                        if (full2 && full2.trim().length > 40 && full2.indexOf("U2FsdGVk") !== 0) return full2;
+                    }
+                }
+            }
+
+            // 2. Fallback kiểu cũ: chapter.content giải trực tiếp bằng outerKey
+            if (pp.chapter.content) {
+                var direct = aesSaltedDecrypt(pp.chapter.content, outerKey);
+                if (direct && direct.trim().length > 40 && direct.indexOf("U2FsdGVk") !== 0) return direct;
             }
         }
-        if (encContent.trim().length > 40 && encContent.indexOf("U2FsdGVk") !== 0) return encContent;
     } catch (e) {}
+    return "";
+}
+
+function decryptFullChapter(pp) {
+    if (!pp || !pp.chapter) return "";
+    // Trường hợp nội dung chương ở dạng plain HTML (không mã hóa Salted__)
+    if (pp.chapter.content && String(pp.chapter.content).indexOf("U2FsdGVk") !== 0 && String(pp.chapter.content).trim().length > 40) {
+        return String(pp.chapter.content);
+    }
+    for (var k = 0; k < LACA_KEYS.length; k++) {
+        var out = tryDecryptWithKey(pp, LACA_KEYS[k]);
+        if (out) return out;
+    }
     return "";
 }
 
@@ -284,15 +349,21 @@ function execute(url) {
                 if (pp.previewHtml && String(pp.previewHtml).trim().length > 40) {
                     var note = "";
                     if (pp.notify === "not_login") {
-                        note = "<p><em>[La Cà Truyện hiện chỉ hiển thị đoạn xem trước khi chưa đăng nhập. Hãy đăng nhập trên " + host + " rồi dán Cookie tài khoản vào mục Cài đặt nguồn (⚙) để đọc đầy đủ toàn bộ chương.]</em></p>";
+                        note = "<p><em>[La Cà Truyện chỉ hiển thị đoạn xem trước khi chưa đăng nhập. Hãy đăng nhập trên " + host + ", mở F12 -> Network -> bấm vào 1 request bất kỳ -> copy nguyên dòng Cookie (chứa token=...) dán vào Cài đặt nguồn (⚙) để đọc trọn chương.]</em></p>";
                     } else if (pp.notify === "no_package") {
                         note = "<p><em>[Chương này yêu cầu gói đọc truyện hoặc mở khóa trên " + host + ".]</em></p>";
                     }
                     return Response.success(String(pp.previewHtml) + note);
                 }
+                if (pp.notify === "no_package") {
+                    return Response.error("Chương này yêu cầu mua gói hoặc mở khóa trên " + host + ".");
+                }
+                if (cookie && pp.notify === "not_login") {
+                    return Response.error("Cookie đã dán hết hạn hoặc sai định dạng (thiếu token=...). Hãy đăng nhập lại trên " + host + " và copy lại nguyên giá trị header Cookie từ F12 -> Network.");
+                }
             }
         } catch (e) {}
     }
 
-    return Response.error("Không tìm thấy nội dung chương trên La Cà Truyện (" + host + ").");
+    return Response.error("Không tìm thấy nội dung chương trên La Cà Truyện (" + host + ")." + (cookie ? " Kiểm tra lại Cookie đã dán trong Cài đặt nguồn." : ""));
 }

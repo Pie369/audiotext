@@ -672,6 +672,25 @@ internal fun summaryFor(
     s: SettingsSection,
     settings: AppSettings,
 ): String = when (s) {
+    SettingsSection.PERSONALIZATION -> {
+        val styleLabel =
+            when (AppThemePref.uiStyle) {
+                "liquid_glass" -> "Liquid Glass"
+                "flat" -> "Phẳng"
+                "eink" -> "E-Ink"
+                else -> "Material 3"
+            }
+        "$styleLabel · ${AppThemePref.accentColorHex.uppercase()}"
+    }
+
+    SettingsSection.BACKUP_SYNC -> {
+        if (settings.googleAccessToken.isNotBlank() || settings.googleRefreshToken.isNotBlank()) {
+            settings.googleUserEmail.ifBlank { "Google Drive · Đã liên kết" }
+        } else {
+            "Google Drive · Chưa xác thực"
+        }
+    }
+
     SettingsSection.CONNECTION -> stringResource(Res.string.summary_connection, settings.maxConn, settings.timeout / 1000)
 
     SettingsSection.STORAGE -> settings.workPath.ifEmpty { "~/.leechtext" }

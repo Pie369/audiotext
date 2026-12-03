@@ -96,6 +96,7 @@ fun SettingsScreen(
             SettingsHub(settings, onOpen = { opened = it }, onReset = {
                 val defaults = SettingsRepository.defaults()
                 save(defaults)
+                dev.haipham22.leechtext.ui.theme.AppThemePref.reloadFromSettings()
                 onCrashReportChange(defaults.crashReportEnabled)
             }, log = log)
         } else {
@@ -279,6 +280,8 @@ private fun ColumnScope.SettingsDetail(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (section) {
+            SettingsSection.PERSONALIZATION -> PersonalizationSection(settings, save)
+            SettingsSection.BACKUP_SYNC -> BackupSyncSection(settings, save)
             SettingsSection.CONNECTION -> ConnectionSection(settings, save)
             SettingsSection.STORAGE -> StorageSection(settings, save)
             SettingsSection.READER -> ReaderSection(settings, save)

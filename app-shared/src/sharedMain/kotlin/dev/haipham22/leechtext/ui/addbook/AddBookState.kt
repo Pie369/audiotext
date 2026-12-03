@@ -134,45 +134,60 @@ class AddBookState(
     var previewText by mutableStateOf("")
     var previewError by mutableStateOf<UiText?>(null)
     var fetchingChapter by mutableStateOf(false)
+    private var previewJob: kotlinx.coroutines.Job? = null
 
     fun openPreviewChapter(index: Int) {
         val p = properties ?: return
-        if (previewIndex == null) previewIndex = index // hiện reader ngay, chữ tới sau
+        // Hủy tác vụ tải chương cũ để không bao giờ xảy ra lỗi race-condition:
+        // tiêu đề chương 4 nhưng nội dung của chương 6 ghi đè vào!
+        previewJob?.cancel()
+        previewIndex = index
         previewText = ""
         previewError = null
         fetchingChapter = true
-        scope.launch {
-            try {
-                ensureChapters(p)
-                val chapter = p.chapList?.getOrNull(index) ?: throw UiException(UiText.Res(Res.string.err_chapter_empty, listOf(index), UiText.Tone.ERROR))
-                previewIndex = index
-                val plugin =
-                    pluginManager.get(p.url ?: "")
-                        ?: throw UiException(UiText.Res(Res.string.err_plugin_no_match, listOf(p.url ?: ""), UiText.Tone.ERROR))
-                // TextLoader.load (network + Rhino) + Optimize — blocking IO
-                val (loadedText, loaderError) =
-                    withContext(IoDispatcher) {
-                        val loader = dev.haipham22.leechtext.plugin.js.loader.TextLoader.with(plugin, log)
-                        val text = loader.load(chapter.url)
-                        val optimized = dev.haipham22.leechtext.util.SyntaxUtils.optimize(text) ?: text ?: ""
-                        optimized to loader.lastError
+        previewJob =
+            scope.launch {
+                try {
+                    ensureChapters(p)
+                    val chapter = p.chapList?.getOrNull(index) ?: throw UiException(UiText.Res(Res.string.err_chapter_empty, listOf(index), UiText.Tone.ERROR))
+                    if (previewIndex != index) return@launch
+                    val plugin =
+                        pluginManager.get(p.url ?: "")
+                            ?: throw UiException(UiText.Res(Res.string.err_plugin_no_match, listOf(p.url ?: ""), UiText.Tone.ERROR))
+                    // TextLoader.load (network + Rhino) + Optimize — blocking IO
+                    val (loadedText, loaderError) =
+                        withContext(IoDispatcher) {
+                            val loader = dev.haipham22.leechtext.plugin.js.loader.TextLoader.with(plugin, log)
+                            val text = loader.load(chapter.url)
+                            val optimized = dev.haipham22.leechtext.util.SyntaxUtils.optimize(text) ?: text ?: ""
+                            optimized to loader.lastError
+                        }
+                    if (previewIndex != index) return@launch
+                    if (loadedText.isBlank() && !loaderError.isNullOrBlank()) {
+                        previewText = ""
+                        previewError = UiText.Raw(loaderError, UiText.Tone.ERROR)
+                    } else {
+                        previewText = loadedText.ifEmpty { "Chương trống hoặc không tải được" }
                     }
-                if (loadedText.isBlank() && !loaderError.isNullOrBlank()) {
-                    previewText = ""
-                    previewError = UiText.Raw(loaderError, UiText.Tone.ERROR)
-                } else {
-                    previewText = loadedText.ifEmpty { "Chương trống hoặc không tải được" }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (previewIndex == index) {
+                        previewError = uiTextOf(e) // hiện trong PreviewChapterReader (đã localize)
+                    }
+                } finally {
+                    if (previewIndex == index) {
+                        fetchingChapter = false
+                    }
                 }
-            } catch (e: Exception) {
-                previewError = uiTextOf(e) // hiện trong PreviewChapterReader (đã localize)
-            } finally {
-                fetchingChapter = false
             }
-        }
     }
 
     fun closePreviewChapter() {
+        previewJob?.cancel()
+        previewJob = null
         previewIndex = null
+        fetchingChapter = false
     }
 
     /**

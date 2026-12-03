@@ -77,5 +77,23 @@ data class Settings(
         @SerialName("github_repo") var githubRepo: String = "Pie369/audiotext",
         /** Personal Access Token cho repo GitHub private (tùy chọn). */
         @SerialName("github_token") var githubToken: String = "",
+        /** Cá nhân hoá giao diện kiểu vBook: material3 | liquid_glass | flat | eink. */
+        @SerialName("ui_style") var uiStyle: String = "material3",
+        @SerialName("accent_color") var accentColor: String = "#0288D1",
+        @SerialName("liquid_glass_mode") var liquidGlassMode: String = "translucent",
+        @SerialName("app_background") var appBackground: String = "none",
+        @SerialName("amoled_dark") var amoledDark: Boolean = false,
+        @SerialName("driving_mode") var drivingMode: Boolean = false,
+        @SerialName("driving_dim_screen") var drivingDimScreen: Boolean = true,
+        /** Đồng bộ & sao lưu Google Drive. */
+        @SerialName("google_client_id") var googleClientId: String = "",
+        @SerialName("google_client_secret") var googleClientSecret: String = "",
+        @SerialName("google_access_token") var googleAccessToken: String = "",
+        @SerialName("google_refresh_token") var googleRefreshToken: String = "",
+        @SerialName("google_token_expiry") var googleTokenExpiry: Long = 0L,
+        @SerialName("google_user_email") var googleUserEmail: String = "",
+        @SerialName("sync_keep_count") var syncKeepCount: Int = 5,
+        @SerialName("sync_auto_enabled") var syncAutoEnabled: Boolean = false,
+        @SerialName("sync_last_backup_time") var syncLastBackupTime: Long = 0L,
     )
 }

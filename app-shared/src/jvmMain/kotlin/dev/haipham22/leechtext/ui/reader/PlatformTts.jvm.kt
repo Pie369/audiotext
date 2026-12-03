@@ -263,5 +263,22 @@ actual object PlatformTts {
         }
         JavaPcmAudioPlayer.stopAndClose()
     }
+
+    actual fun updateNowPlaying(
+        title: String,
+        subtitle: String,
+        playing: Boolean,
+        rate: Float,
+        onPlay: () -> Unit,
+        onPause: () -> Unit,
+        onNext: () -> Unit,
+        onPrev: () -> Unit,
+    ) {
+        // Windows Desktop không cần Now Playing iOS
+    }
+
+    actual fun clearNowPlaying() {
+        // No-op trên JVM
+    }
 }
 

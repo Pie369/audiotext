@@ -118,6 +118,18 @@ private fun SliceAppContent(
     // Tap vùng trống → clear focus (Android: hạ bàn phím ảo)
     val focusManager = LocalFocusManager.current
 
+    // Đồng bộ tự động Google Drive nền khi bật "Đồng bộ giữa các thiết bị"
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val s = dev.haipham22.leechtext.util.SettingsRepository.load()
+        if (s.syncAutoEnabled && (s.googleRefreshToken.isNotBlank() || s.googleAccessToken.isNotBlank())) {
+            kotlinx.coroutines.withContext(IoDispatcher) {
+                runCatching {
+                    dev.haipham22.leechtext.action.GoogleDriveSyncService.backupToDrive(root.log)
+                }
+            }
+        }
+    }
+
     LeechTextTheme {
         // Adapter QueueItem (jvmMain) → QueueItemUi (common, không biết engine)
         fun toUi(i: QueueItem) = QueueItemUi(

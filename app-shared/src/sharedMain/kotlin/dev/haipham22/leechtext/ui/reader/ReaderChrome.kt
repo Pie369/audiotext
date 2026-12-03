@@ -218,7 +218,7 @@ internal fun ReaderHeader(
 ) {
     BoxWithConstraints {
         val compact = maxWidth < 600.dp
-        Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(top = if (compact) 4.dp else 0.dp)) {
             Row(
                 Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -144,34 +144,279 @@ private val TealArchivistDark: ColorScheme =
     )
 
 /**
- * Theme app người dùng chọn (Cài đặt → Giao diện): system | light | dark.
- * mutableState — đổi ngay lập tức, không cần restart; persist qua setting.json.
+ * Tiện ích parse mã màu hex (#RRGGBB hoặc #AARRGGBB) an toàn — fallback về vBook Blue #0288D1.
+ */
+fun parseHexColorOrDefault(
+    hex: String,
+    fallback: Color = Color(0xFF0288D1),
+): Color {
+    val clean = hex.trim().removePrefix("#")
+    return runCatching {
+        when (clean.length) {
+            6 -> Color(0xFF000000L or clean.toLong(16))
+            8 -> Color(clean.toLong(16))
+            else -> fallback
+        }
+    }.getOrDefault(fallback)
+}
+
+/** Pha trộn tuyến tính hai màu (ratio = 0 -> a, ratio = 1 -> b). */
+private fun blendColors(
+    a: Color,
+    b: Color,
+    ratio: Float,
+): Color {
+    val r = ratio.coerceIn(0f, 1f)
+    return Color(
+        red = a.red + (b.red - a.red) * r,
+        green = a.green + (b.green - a.green) * r,
+        blue = a.blue + (b.blue - a.blue) * r,
+        alpha = a.alpha + (b.alpha - a.alpha) * r,
+    )
+}
+
+/**
+ * Trạng thái Cá nhân hoá toàn app (chủ đề, kiểu giao diện, màu nhấn, Liquid Glass, nền, AMOLED, lái xe).
+ * mutableState — đổi ngay lập tức không cần restart; persist qua setting.json.
  */
 object AppThemePref {
     var value by androidx.compose.runtime.mutableStateOf("system")
         private set
+    var uiStyle by androidx.compose.runtime.mutableStateOf("material3")
+        private set
+    var accentColorHex by androidx.compose.runtime.mutableStateOf("#0288D1")
+        private set
+    var liquidGlassMode by androidx.compose.runtime.mutableStateOf("translucent")
+        private set
+    var appBackground by androidx.compose.runtime.mutableStateOf("none")
+        private set
+    var amoledDark by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    var drivingMode by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    var drivingDimScreen by androidx.compose.runtime.mutableStateOf(true)
+        private set
+
+    val accentColor: Color
+        get() = parseHexColorOrDefault(accentColorHex)
+
     private var loaded = false
 
-    /** Đọc setting 1 lần đầu composition — các lần đổi đi qua [set]. */
+    /** Đọc setting 1 lần đầu composition — các lần đổi đi qua các setter bên dưới. */
     fun initFromSettings() {
         if (loaded) return
         loaded = true
-        value =
-            dev.haipham22.leechtext.util.SettingsRepository
-                .load()
-                .appTheme
-                .takeIf { it in setOf("system", "light", "dark") } ?: "system"
+        reloadFromSettings()
+    }
+
+    /** Nạp lại toàn bộ cấu hình giao diện (dùng sau khi khôi phục sao lưu hoặc reset). */
+    fun reloadFromSettings() {
+        val s = dev.haipham22.leechtext.util.SettingsRepository.load()
+        value = s.appTheme.takeIf { it in setOf("system", "light", "dark", "auto_time") } ?: "system"
+        uiStyle = s.uiStyle.takeIf { it in setOf("material3", "liquid_glass", "flat", "eink") } ?: "material3"
+        accentColorHex = s.accentColor.ifBlank { "#0288D1" }
+        liquidGlassMode = s.liquidGlassMode.takeIf { it in setOf("translucent", "tinted") } ?: "translucent"
+        appBackground = s.appBackground.takeIf { it in setOf("none", "soft", "warm") } ?: "none"
+        amoledDark = s.amoledDark
+        drivingMode = s.drivingMode
+        drivingDimScreen = s.drivingDimScreen
     }
 
     fun set(v: String) {
         value = v
-        dev.haipham22.leechtext.util.SettingsRepository.save(
-            dev.haipham22.leechtext.util.SettingsRepository.load().copy(appTheme = v),
-        )
+        persist { it.copy(appTheme = v) }
+    }
+
+    fun updateUiStyle(style: String) {
+        uiStyle = style
+        persist { it.copy(uiStyle = style) }
+    }
+
+    fun updateAccentColor(hex: String) {
+        accentColorHex = hex
+        persist { it.copy(accentColor = hex) }
+    }
+
+    fun updateLiquidGlassMode(mode: String) {
+        liquidGlassMode = mode
+        persist { it.copy(liquidGlassMode = mode) }
+    }
+
+    fun updateAppBackground(bg: String) {
+        appBackground = bg
+        persist { it.copy(appBackground = bg) }
+    }
+
+    fun updateAmoledDark(enabled: Boolean) {
+        amoledDark = enabled
+        persist { it.copy(amoledDark = enabled) }
+    }
+
+    fun updateDrivingMode(enabled: Boolean) {
+        drivingMode = enabled
+        persist { it.copy(drivingMode = enabled) }
+    }
+
+    fun updateDrivingDimScreen(enabled: Boolean) {
+        drivingDimScreen = enabled
+        persist { it.copy(drivingDimScreen = enabled) }
+    }
+
+    private fun persist(transform: (dev.haipham22.leechtext.util.AppSettings) -> dev.haipham22.leechtext.util.AppSettings) {
+        val repo = dev.haipham22.leechtext.util.SettingsRepository
+        repo.save(transform(repo.load()))
     }
 }
 
-/** Theme app — theo [AppThemePref], fallback Dark Mode hệ thống. */
+private fun buildPersonalizedColorScheme(
+    dark: Boolean,
+    uiStyle: String,
+    accent: Color,
+    liquidGlassMode: String,
+    appBackground: String,
+    amoledDark: Boolean,
+): ColorScheme {
+    // 1. E-Ink: tương phản trắng-đen thuần tối đa cho màn hình giấy điện tử
+    if (uiStyle == "eink") {
+        return if (dark) {
+            darkColorScheme(
+                primary = Color.White,
+                onPrimary = Color.Black,
+                primaryContainer = Color(0xFF222222),
+                onPrimaryContainer = Color.White,
+                secondary = Color(0xFFDDDDDD),
+                onSecondary = Color.Black,
+                secondaryContainer = Color(0xFF1A1A1A),
+                onSecondaryContainer = Color.White,
+                background = Color.Black,
+                onBackground = Color.White,
+                surface = Color.Black,
+                onSurface = Color.White,
+                surfaceVariant = Color(0xFF181818),
+                onSurfaceVariant = Color(0xFFCCCCCC),
+                outline = Color.White,
+                outlineVariant = Color(0xFF555555),
+                surfaceContainerLowest = Color.Black,
+                surfaceContainerLow = Color(0xFF0A0A0A),
+                surfaceContainer = Color(0xFF141414),
+                surfaceContainerHigh = Color(0xFF1C1C1C),
+                surfaceContainerHighest = Color(0xFF262626),
+            )
+        } else {
+            lightColorScheme(
+                primary = Color.Black,
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFEEEEEE),
+                onPrimaryContainer = Color.Black,
+                secondary = Color(0xFF222222),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFEAEAEA),
+                onSecondaryContainer = Color.Black,
+                background = Color.White,
+                onBackground = Color.Black,
+                surface = Color.White,
+                onSurface = Color.Black,
+                surfaceVariant = Color(0xFFF2F2F2),
+                onSurfaceVariant = Color(0xFF333333),
+                outline = Color.Black,
+                outlineVariant = Color(0xFF999999),
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = Color.White,
+                surfaceContainer = Color(0xFFF7F7F7),
+                surfaceContainerHigh = Color(0xFFEDEDED),
+                surfaceContainerHighest = Color(0xFFE0E0E0),
+            )
+        }
+    }
+
+    val base = if (dark) TealArchivistDark else TealArchivistLight
+    val effectivePrimary = if (dark) blendColors(accent, Color.White, 0.25f) else accent
+    val onPrimaryColor = if (dark) Color(0xFF001E2E) else Color.White
+    val primaryContainerColor =
+        if (dark) blendColors(accent, Color.Black, 0.55f) else blendColors(accent, Color.White, 0.80f)
+    val onPrimaryContainerColor =
+        if (dark) blendColors(accent, Color.White, 0.82f) else blendColors(accent, Color.Black, 0.55f)
+    val secondaryContainerColor =
+        if (dark) blendColors(accent, Color(0xFF181D20), 0.72f) else blendColors(accent, Color.White, 0.86f)
+
+    // 2. Điều chỉnh nền theo kiểu giao diện (Liquid Glass / Phẳng / Material 3) + Nền + AMOLED
+    val glassRatio = if (liquidGlassMode == "tinted") 0.14f else 0.06f
+    val lightBg =
+        when {
+            uiStyle == "liquid_glass" -> blendColors(Color(0xFFF6F9FC), accent, glassRatio)
+            appBackground == "warm" -> Color(0xFFF8F4EC)
+            appBackground == "soft" -> Color(0xFFF1F5F9)
+            uiStyle == "flat" -> Color(0xFFFFFFFF)
+            else -> base.background
+        }
+    val darkBg =
+        when {
+            amoledDark -> Color.Black
+            uiStyle == "liquid_glass" -> blendColors(Color(0xFF0C1116), accent, glassRatio)
+            appBackground == "warm" -> Color(0xFF161310)
+            appBackground == "soft" -> Color(0xFF0E131B)
+            else -> base.background
+        }
+
+    val bg = if (dark) darkBg else lightBg
+    val lowest =
+        when {
+            dark && amoledDark -> Color.Black
+            dark -> blendColors(bg, Color.Black, 0.2f)
+            uiStyle == "flat" -> Color.White
+            else -> blendColors(bg, Color.White, 0.65f)
+        }
+    val low =
+        when {
+            dark && amoledDark -> Color(0xFF0A0A0A)
+            dark -> blendColors(bg, Color.White, 0.04f)
+            uiStyle == "liquid_glass" -> blendColors(Color.White, accent, glassRatio * 0.75f)
+            uiStyle == "flat" -> Color(0xFFFAFAFA)
+            else -> blendColors(bg, Color.Black, 0.025f)
+        }
+    val mid =
+        when {
+            dark && amoledDark -> Color(0xFF111111)
+            dark -> blendColors(bg, Color.White, 0.07f)
+            uiStyle == "liquid_glass" -> blendColors(Color.White, accent, glassRatio * 1.1f)
+            uiStyle == "flat" -> Color(0xFFF4F5F6)
+            else -> blendColors(bg, Color.Black, 0.045f)
+        }
+    val high =
+        when {
+            dark && amoledDark -> Color(0xFF171717)
+            dark -> blendColors(bg, Color.White, 0.10f)
+            uiStyle == "liquid_glass" -> blendColors(Color.White, accent, glassRatio * 1.4f)
+            uiStyle == "flat" -> Color(0xFFECEEEF)
+            else -> blendColors(bg, Color.Black, 0.065f)
+        }
+    val highest =
+        when {
+            dark && amoledDark -> Color(0xFF1F1F1F)
+            dark -> blendColors(bg, Color.White, 0.14f)
+            else -> blendColors(bg, Color.Black, 0.09f)
+        }
+
+    return base.copy(
+        primary = effectivePrimary,
+        onPrimary = onPrimaryColor,
+        primaryContainer = primaryContainerColor,
+        onPrimaryContainer = onPrimaryContainerColor,
+        secondaryContainer = secondaryContainerColor,
+        onSecondaryContainer = if (dark) Color(0xFFE3EEF5) else blendColors(accent, Color.Black, 0.45f),
+        background = bg,
+        surface = bg,
+        surfaceBright = if (dark) blendColors(bg, Color.White, 0.12f) else bg,
+        surfaceDim = if (dark) bg else blendColors(bg, Color.Black, 0.08f),
+        surfaceContainerLowest = lowest,
+        surfaceContainerLow = low,
+        surfaceContainer = mid,
+        surfaceContainerHigh = high,
+        surfaceContainerHighest = highest,
+    )
+}
+
+/** Theme app — áp dụng toàn bộ cấu hình Cá nhân hoá ([AppThemePref]). */
 @Composable
 fun LeechTextTheme(content: @Composable () -> Unit) {
     AppThemePref.initFromSettings()
@@ -179,10 +424,23 @@ fun LeechTextTheme(content: @Composable () -> Unit) {
         when (AppThemePref.value) {
             "dark" -> true
             "light" -> false
+            "auto_time" -> {
+                val hour = dev.haipham22.leechtext.util.localHourOfDay()
+                hour !in 6..18
+            }
             else -> isSystemInDarkTheme()
         }
+    val scheme =
+        buildPersonalizedColorScheme(
+            dark = dark,
+            uiStyle = AppThemePref.uiStyle,
+            accent = AppThemePref.accentColor,
+            liquidGlassMode = AppThemePref.liquidGlassMode,
+            appBackground = AppThemePref.appBackground,
+            amoledDark = AppThemePref.amoledDark,
+        )
     MaterialTheme(
-        colorScheme = if (dark) TealArchivistDark else TealArchivistLight,
+        colorScheme = scheme,
         typography = tealArchivistTypography(),
         content = content,
     )

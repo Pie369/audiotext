@@ -21,17 +21,18 @@ function getMirrors() {
 }
 
 function execute(url) {
-    var m = String(url || "").match(/\/truyen\/([^\/]+)\/\d+\/([^\/]+)/);
+    var m = String(url || "").match(/\/truyen\/([^\/]+)\/(\d+)\/([^\/]+)/);
     if (!m) return Response.error("URL Sáng Tác Việt không hợp lệ");
     var sourceHost = m[1];
-    var bookId = m[2];
+    var bookType = m[2] || "1";
+    var bookId = m[3];
     var apiPath = "/index.php?ngmar=chapterlist&h=" + encodeURIComponent(sourceHost) + "&bookid=" + encodeURIComponent(bookId) + "&sajax=getchapterlist";
 
     var mirrors = getMirrors();
     var res = null, host = mirrors[0], lastStatus = 0;
     for (var k = 0; k < mirrors.length; k++) {
         var candidate = mirrors[k];
-        var ref = candidate + "/truyen/" + sourceHost + "/1/" + bookId + "/";
+        var ref = candidate + "/truyen/" + sourceHost + "/" + bookType + "/" + bookId + "/";
         var r = fetch(candidate + apiPath, {
             headers: {
                 "Referer": ref,
@@ -56,7 +57,7 @@ function execute(url) {
         if (!cid) continue;
         list.push({
             name: cname || ("Chương " + (i + 1)),
-            url: host + "/truyen/" + sourceHost + "/1/" + bookId + "/" + cid + "/",
+            url: host + "/truyen/" + sourceHost + "/" + bookType + "/" + bookId + "/" + cid + "/",
             host: host
         });
     }

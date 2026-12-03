@@ -34,4 +34,19 @@ expect object PlatformTts {
 
     /** Dừng đọc ngay lập tức. */
     fun stop()
+
+    /** Cập nhật thông tin Now Playing (Màn hình khóa / Control Center iOS) & gán phím điều khiển tai nghe/nền. */
+    fun updateNowPlaying(
+        title: String,
+        subtitle: String,
+        playing: Boolean,
+        rate: Float,
+        onPlay: () -> Unit,
+        onPause: () -> Unit,
+        onNext: () -> Unit,
+        onPrev: () -> Unit,
+    )
+
+    /** Xóa thông tin Now Playing khi đóng trình phát Audio. */
+    fun clearNowPlaying()
 }

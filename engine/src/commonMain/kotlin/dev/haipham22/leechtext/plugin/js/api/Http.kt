@@ -336,7 +336,18 @@ class Http(
         ): HttpResult {
             log.add("[Http.execute()] Executing request: $method $url")
 
-            val allHeaders = LinkedHashMap(headers)
+            val allHeaders = LinkedHashMap<String, String>()
+            for ((k, v) in headers) {
+                // Loại bỏ ký tự điều khiển / xuống dòng / ngoài ASCII (vd user copy Cookie có \n hoặc dấu cách lạ)
+                // để OkHttp / NSURLSession không throw IllegalArgumentException
+                val cleanVal =
+                    v
+                        .replace("\r", " ")
+                        .replace("\n", " ")
+                        .filter { it == '\t' || it.code in 0x20..0x7E }
+                        .trim()
+                if (cleanVal.isNotEmpty()) allHeaders[k] = cleanVal
+            }
             if (allHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
                 allHeaders["User-Agent"] = EngineConfig.USER_AGENT
             }

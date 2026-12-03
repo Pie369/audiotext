@@ -64,7 +64,7 @@ jobs:
           test ${rc:-0} -eq 124 -o ${rc:-0} -eq 137
           ls -lh desktop-app/build/libs/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-jar
           path: desktop-app/build/libs/*.jar
@@ -114,7 +114,7 @@ jobs:
           mv iosApp/build/audiotext-ios.ipa "Audiotext-${VERSION}-unsigned.ipa"
           ls -lh "Audiotext-${VERSION}-unsigned.ipa"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ios-ipa
           path: Audiotext-*-unsigned.ipa
@@ -138,7 +138,7 @@ jobs:
       - name: Build native installer (jpackage)
         run: ./gradlew :desktop-app:packageReleaseDistributionForCurrentOS
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: native-audiotext-windows-msi
           path: |

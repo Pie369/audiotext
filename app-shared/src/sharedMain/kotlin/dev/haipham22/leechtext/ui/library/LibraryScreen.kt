@@ -88,8 +88,10 @@ fun LibraryScreen(
     var search by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) } // ẩn mặc định — click icon search mới hiện
     var showAddUrl by remember { mutableStateOf(false) }
+    val stack by state.stack.subscribeAsState()
+    val activeConfig = stack.active.configuration
     Column(modifier) {
-        if (state.selected == null) {
+        if (activeConfig is LibraryConfig.Grid) {
             LibraryAppBar(
                 search,
                 { search = it },
@@ -105,14 +107,14 @@ fun LibraryScreen(
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
-        if (state.selected != null && state.editingIndex != null) {
+        if (activeConfig is LibraryConfig.Reader && state.selected != null && state.editingIndex != null) {
             // Reader full-screen — full-bleed, NÉ padding 16dp của Column dưới
             ChapterReader(state)
         } else {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Queue inline chỉ dành cho compact (Android) — desktop có panel phải (SliceApp)
                 CompactQueueIfAny(queueState) { state.refresh() }
-                LibraryMainContent(state, search, queueState, onOpenAddUrl = { showAddUrl = true })
+                LibraryMainContent(activeConfig, state, search, queueState, onOpenAddUrl = { showAddUrl = true })
                 state.message?.let { Text(it.asString()) }
             }
         }
@@ -153,6 +155,7 @@ private fun CompactQueueIfAny(
 /** Nội dung chính thư viện — ChildStack: Grid → Detail → Reader. */
 @Composable
 private fun LibraryMainContent(
+    activeConfig: LibraryConfig,
     state: LibraryState,
     search: String,
     queueState: DownloadQueueState,
@@ -160,8 +163,7 @@ private fun LibraryMainContent(
 ) {
     // Render trực tiếp theo stack value — không animation nên Children không cần
     // (Children trong ImageComposeScene offscreen gây detach race LayoutNode)
-    val stack by state.stack.subscribeAsState()
-    when (stack.active.configuration) {
+    when (activeConfig) {
         LibraryConfig.Grid -> {
             if (state.books.isEmpty()) {
                 LibraryEmptyState(onOpenAddUrl)

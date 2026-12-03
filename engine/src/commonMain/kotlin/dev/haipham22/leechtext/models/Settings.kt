@@ -85,6 +85,9 @@ data class Settings(
         @SerialName("amoled_dark") var amoledDark: Boolean = false,
         @SerialName("driving_mode") var drivingMode: Boolean = false,
         @SerialName("driving_dim_screen") var drivingDimScreen: Boolean = true,
+        /** Phông chữ & tỷ lệ kích thước chữ toàn giao diện app (system | roboto | hanken | roboto_condensed | literata | noticia). */
+        @SerialName("ui_font") var uiFont: String = "system",
+        @SerialName("ui_font_scale") var uiFontScale: Float = 1.0f,
         /** Đồng bộ & sao lưu Google Drive. */
         @SerialName("google_client_id") var googleClientId: String = "",
         @SerialName("google_client_secret") var googleClientSecret: String = "",

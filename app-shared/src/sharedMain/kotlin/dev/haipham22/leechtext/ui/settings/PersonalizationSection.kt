@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,11 +53,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.haipham22.leechtext.ui.reader.nextReaderFont
 import dev.haipham22.leechtext.ui.reader.readerFontLabel
 import dev.haipham22.leechtext.ui.theme.AppThemePref
 import dev.haipham22.leechtext.ui.theme.MonoFont
+import dev.haipham22.leechtext.ui.theme.UiFontOptions
 import dev.haipham22.leechtext.ui.theme.parseHexColorOrDefault
+import dev.haipham22.leechtext.ui.theme.uiFontFamily
+import dev.haipham22.leechtext.ui.theme.uiFontLabel
 import dev.haipham22.leechtext.util.AppSettings
 import kotlin.math.roundToInt
 
@@ -93,6 +98,7 @@ internal fun PersonalizationSection(
     var showColorDialog by remember { mutableStateOf(false) }
     var showLiquidDialog by remember { mutableStateOf(false) }
     var showBgDialog by remember { mutableStateOf(false) }
+    var showUiFontDialog by remember { mutableStateOf(false) }
     var showFontDialog by remember { mutableStateOf(false) }
 
     val primary = MaterialTheme.colorScheme.primary
@@ -345,11 +351,22 @@ internal fun PersonalizationSection(
         color = cardColor,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        PersonalizationNavRow(
-            title = "Phông chữ và kích thước",
-            subtitle = "${readerFontLabel(settings.readerFont)} · ${settings.readerFontSize}sp",
-            onClick = { showFontDialog = true },
-        )
+        Column(Modifier.fillMaxWidth()) {
+            PersonalizationNavRow(
+                title = "Phông chữ & cỡ chữ giao diện",
+                subtitle = "${uiFontLabel(AppThemePref.uiFont)} · ${(AppThemePref.uiFontScale * 100).roundToInt()}%",
+                onClick = { showUiFontDialog = true },
+            )
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            PersonalizationNavRow(
+                title = "Phông chữ & cỡ chữ đọc truyện",
+                subtitle = "${readerFontLabel(settings.readerFont)} · ${settings.readerFontSize}sp",
+                onClick = { showFontDialog = true },
+            )
+        }
     }
 
     Spacer(Modifier.height(16.dp))
@@ -483,13 +500,114 @@ internal fun PersonalizationSection(
         )
     }
 
-    // ── Dialog Phông chữ và kích thước ──
+    // ── Dialog Phông chữ & cỡ chữ giao diện (toàn app) ──
+    if (showUiFontDialog) {
+        var selectedUiFont by remember { mutableStateOf(AppThemePref.uiFont) }
+        var selectedScale by remember { mutableFloatStateOf(AppThemePref.uiFontScale) }
+        val previewFamily = uiFontFamily(selectedUiFont)
+        AlertDialog(
+            onDismissRequest = { showUiFontDialog = false },
+            title = { Text("Phông chữ & cỡ chữ giao diện") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Khung xem trước trực tiếp
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                "Thư viện · Cài đặt",
+                                fontFamily = previewFamily,
+                                fontSize = (17f * selectedScale).sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "Cẩu Tại Võ Đạo Thế Giới Thành Thánh — Đang đọc 726/1073",
+                                fontFamily = previewFamily,
+                                fontSize = (13f * selectedScale).sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Kích thước chữ giao diện", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "${(selectedScale * 100).roundToInt()}%",
+                            fontWeight = FontWeight.Bold,
+                            color = primary,
+                        )
+                    }
+                    Slider(
+                        value = selectedScale,
+                        onValueChange = { raw ->
+                            selectedScale = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.35f)
+                        },
+                        valueRange = 0.85f..1.35f,
+                        steps = 9,
+                    )
+
+                    Text("Chọn phông chữ", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        UiFontOptions.forEach { (key, label) ->
+                            val sel = selectedUiFont == key
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) primary.copy(alpha = 0.14f) else Color.Transparent)
+                                    .clickable { selectedUiFont = key }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    label,
+                                    fontFamily = uiFontFamily(key),
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                                if (sel) Icon(Icons.Filled.Check, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    AppThemePref.updateUiFont(selectedUiFont)
+                    AppThemePref.updateUiFontScale(selectedScale)
+                    save(settings.copy(uiFont = selectedUiFont, uiFontScale = selectedScale))
+                    showUiFontDialog = false
+                }) { Text("Áp dụng") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        selectedUiFont = "system"
+                        selectedScale = 1.0f
+                    }) { Text("Mặc định") }
+                    TextButton(onClick = { showUiFontDialog = false }) { Text("Hủy") }
+                }
+            },
+        )
+    }
+
+    // ── Dialog Phông chữ & cỡ chữ đọc truyện ──
     if (showFontDialog) {
         var fontSize by remember(settings.readerFontSize) { mutableIntStateOf(settings.readerFontSize.coerceIn(12, 28)) }
         var fontKey by remember(settings.readerFont) { mutableStateOf(settings.readerFont) }
         AlertDialog(
             onDismissRequest = { showFontDialog = false },
-            title = { Text("Phông chữ và kích thước") },
+            title = { Text("Phông chữ & cỡ chữ đọc truyện") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(

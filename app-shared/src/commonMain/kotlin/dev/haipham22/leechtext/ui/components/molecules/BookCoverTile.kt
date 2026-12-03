@@ -80,18 +80,16 @@ fun BookCoverTile(
         }
         Text(
             title,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            lineHeight = 20.sp,
             modifier = Modifier.padding(top = 8.dp),
         )
         if (subtitle != null) {
             Text(
                 subtitle,
-                fontFamily = MonoFont(),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

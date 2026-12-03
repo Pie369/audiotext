@@ -321,12 +321,11 @@ private fun SettingsHubRow(
                 .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f))
                 .padding(7.dp),
         )
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(
                 summary,
-                fontFamily = MonoFont(),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -64,6 +64,8 @@ data class AppSettings(
     val amoledDark: Boolean = false,
     val drivingMode: Boolean = false,
     val drivingDimScreen: Boolean = true,
+    val uiFont: String = "system",
+    val uiFontScale: Float = 1.0f,
     val googleClientId: String = "",
     val googleClientSecret: String = "",
     val googleAccessToken: String = "",
@@ -183,6 +185,8 @@ object SettingsRepository {
                         amoledDark = settings.amoledDark
                         drivingMode = settings.drivingMode
                         drivingDimScreen = settings.drivingDimScreen
+                        uiFont = settings.uiFont
+                        uiFontScale = settings.uiFontScale
                         googleClientId = settings.googleClientId
                         googleClientSecret = settings.googleClientSecret
                         googleAccessToken = settings.googleAccessToken
@@ -302,6 +306,11 @@ object SettingsRepository {
                     amoledDark = other.amoledDark,
                     drivingMode = other.drivingMode,
                     drivingDimScreen = other.drivingDimScreen,
+                    uiFont =
+                        other.uiFont.takeIf {
+                            it in setOf("system", "roboto", "hanken", "roboto_condensed", "literata", "noticia")
+                        } ?: "system",
+                    uiFontScale = other.uiFontScale.coerceIn(0.85f, 1.35f),
                     googleClientId = other.googleClientId,
                     googleClientSecret = other.googleClientSecret,
                     googleAccessToken = other.googleAccessToken,

@@ -10,13 +10,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.isSpecified
 import dev.haipham22.leechtext.resources.Res
 import dev.haipham22.leechtext.resources.hanken_grotesk_400
 import dev.haipham22.leechtext.resources.hanken_grotesk_600
 import dev.haipham22.leechtext.resources.jetbrains_mono_400
+import dev.haipham22.leechtext.resources.literata_400
+import dev.haipham22.leechtext.resources.noticia_text_400
+import dev.haipham22.leechtext.resources.roboto_400
+import dev.haipham22.leechtext.resources.roboto_condensed_400
 import dev.haipham22.leechtext.resources.space_grotesk_600
 import dev.haipham22.leechtext.resources.space_grotesk_700
 import org.jetbrains.compose.resources.Font
@@ -81,23 +87,66 @@ private fun BodyFont() = FontFamily(
 @Composable
 fun MonoFont() = FontFamily(Font(Res.font.jetbrains_mono_400, FontWeight.Normal))
 
+/** Danh sách phông chữ hỗ trợ cho toàn bộ giao diện app (Cá nhân hoá -> Văn bản). */
+val UiFontOptions: List<Pair<String, String>> =
+    listOf(
+        "system" to "Hệ thống (iOS / Windows)",
+        "roboto" to "Roboto",
+        "hanken" to "Hanken Grotesk",
+        "roboto_condensed" to "Roboto Condensed",
+        "literata" to "Literata (Có chân)",
+        "noticia" to "Noticia Text (Có chân)",
+    )
+
+fun uiFontLabel(key: String): String =
+    UiFontOptions.firstOrNull { it.first == key }?.second ?: "Hệ thống (iOS / Windows)"
+
 @Composable
-private fun tealArchivistTypography(): Typography {
-    val display = DisplayFont()
-    val body = BodyFont()
+fun uiFontFamily(key: String): FontFamily =
+    when (key) {
+        "roboto" -> FontFamily(Font(Res.font.roboto_400, FontWeight.Normal))
+        "hanken" -> BodyFont()
+        "roboto_condensed" -> FontFamily(Font(Res.font.roboto_condensed_400, FontWeight.Normal))
+        "literata" -> FontFamily(Font(Res.font.literata_400, FontWeight.Normal))
+        "noticia" -> FontFamily(Font(Res.font.noticia_text_400, FontWeight.Normal))
+        else -> FontFamily.Default
+    }
+
+private fun TextStyle.scaledWith(
+    family: FontFamily,
+    scale: Float,
+): TextStyle =
+    copy(
+        fontFamily = family,
+        fontSize = if (fontSize.isSpecified) fontSize * scale else fontSize,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * scale else lineHeight,
+    )
+
+@Composable
+private fun appTypography(
+    fontKey: String,
+    scale: Float,
+): Typography {
+    val s = scale.coerceIn(0.85f, 1.35f)
+    val body = uiFontFamily(fontKey)
+    val display = if (fontKey == "hanken") DisplayFont() else body
     val base = Typography()
     return base.copy(
-        headlineLarge = base.headlineLarge.copy(fontFamily = display, letterSpacing = (-0.02).em),
-        headlineMedium = base.headlineMedium.copy(fontFamily = display, letterSpacing = (-0.02).em),
-        headlineSmall = base.headlineSmall.copy(fontFamily = display, letterSpacing = (-0.02).em),
-        titleLarge = base.titleLarge.copy(fontFamily = display, letterSpacing = (-0.02).em),
-        titleMedium = base.titleMedium.copy(fontFamily = display),
-        bodyLarge = base.bodyLarge.copy(fontFamily = body),
-        bodyMedium = base.bodyMedium.copy(fontFamily = body),
-        bodySmall = base.bodySmall.copy(fontFamily = body),
-        labelLarge = base.labelLarge.copy(fontFamily = body),
-        labelMedium = base.labelMedium.copy(fontFamily = body),
-        labelSmall = base.labelSmall.copy(fontFamily = body),
+        displayLarge = base.displayLarge.scaledWith(display, s),
+        displayMedium = base.displayMedium.scaledWith(display, s),
+        displaySmall = base.displaySmall.scaledWith(display, s),
+        headlineLarge = base.headlineLarge.scaledWith(display, s).copy(letterSpacing = (-0.01).em),
+        headlineMedium = base.headlineMedium.scaledWith(display, s).copy(letterSpacing = (-0.01).em),
+        headlineSmall = base.headlineSmall.scaledWith(display, s).copy(letterSpacing = (-0.01).em),
+        titleLarge = base.titleLarge.scaledWith(display, s).copy(letterSpacing = (-0.01).em),
+        titleMedium = base.titleMedium.scaledWith(display, s),
+        titleSmall = base.titleSmall.scaledWith(body, s),
+        bodyLarge = base.bodyLarge.scaledWith(body, s),
+        bodyMedium = base.bodyMedium.scaledWith(body, s),
+        bodySmall = base.bodySmall.scaledWith(body, s),
+        labelLarge = base.labelLarge.scaledWith(body, s),
+        labelMedium = base.labelMedium.scaledWith(body, s),
+        labelSmall = base.labelSmall.scaledWith(body, s),
     )
 }
 
@@ -196,6 +245,10 @@ object AppThemePref {
         private set
     var drivingDimScreen by androidx.compose.runtime.mutableStateOf(true)
         private set
+    var uiFont by androidx.compose.runtime.mutableStateOf("system")
+        private set
+    var uiFontScale by androidx.compose.runtime.mutableStateOf(1.0f)
+        private set
 
     val accentColor: Color
         get() = parseHexColorOrDefault(accentColorHex)
@@ -220,6 +273,11 @@ object AppThemePref {
         amoledDark = s.amoledDark
         drivingMode = s.drivingMode
         drivingDimScreen = s.drivingDimScreen
+        uiFont =
+            s.uiFont.takeIf {
+                it in setOf("system", "roboto", "hanken", "roboto_condensed", "literata", "noticia")
+            } ?: "system"
+        uiFontScale = s.uiFontScale.coerceIn(0.85f, 1.35f)
     }
 
     fun set(v: String) {
@@ -260,6 +318,21 @@ object AppThemePref {
     fun updateDrivingDimScreen(enabled: Boolean) {
         drivingDimScreen = enabled
         persist { it.copy(drivingDimScreen = enabled) }
+    }
+
+    fun updateUiFont(font: String) {
+        val valid =
+            font.takeIf {
+                it in setOf("system", "roboto", "hanken", "roboto_condensed", "literata", "noticia")
+            } ?: "system"
+        uiFont = valid
+        persist { it.copy(uiFont = valid) }
+    }
+
+    fun updateUiFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.85f, 1.35f)
+        uiFontScale = clamped
+        persist { it.copy(uiFontScale = clamped) }
     }
 
     private fun persist(transform: (dev.haipham22.leechtext.util.AppSettings) -> dev.haipham22.leechtext.util.AppSettings) {
@@ -441,7 +514,7 @@ fun LeechTextTheme(content: @Composable () -> Unit) {
         )
     MaterialTheme(
         colorScheme = scheme,
-        typography = tealArchivistTypography(),
+        typography = appTypography(AppThemePref.uiFont, AppThemePref.uiFontScale),
         content = content,
     )
 }

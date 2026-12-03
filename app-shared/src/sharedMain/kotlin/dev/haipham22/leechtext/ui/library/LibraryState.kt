@@ -10,6 +10,7 @@ import com.arkivanov.decompose.router.stack.ChildStack
 import com.arkivanov.decompose.router.stack.StackNavigation
 import com.arkivanov.decompose.router.stack.childStack
 import com.arkivanov.decompose.router.stack.pop
+import com.arkivanov.decompose.router.stack.popWhile
 import com.arkivanov.decompose.router.stack.push
 import com.arkivanov.decompose.value.Value
 import com.arkivanov.essenty.lifecycle.coroutines.coroutineScope
@@ -216,10 +217,10 @@ class LibraryState(
         LibraryConfig.Grid -> LibraryChild(context, this)
 
         LibraryConfig.Detail ->
-            LibraryChild(context, this).apply { lifecycle.doOnDestroy { selected = null } }
+            LibraryChild(context, this).apply { context.lifecycle.doOnDestroy { selected = null } }
 
         LibraryConfig.Reader ->
-            LibraryChild(context, this).apply { lifecycle.doOnDestroy { editingIndex = null } }
+            LibraryChild(context, this).apply { context.lifecycle.doOnDestroy { editingIndex = null } }
     }
 
     /** Mở sách (grid/history) — Detail đã top thì không re-push. */
@@ -230,7 +231,9 @@ class LibraryState(
         }
     }
     fun closeBook() {
-        navigation.pop()
+        editingIndex = null
+        selected = null
+        navigation.popWhile { it !is LibraryConfig.Grid }
     }
     fun closeChapter() {
         editingIndex = null

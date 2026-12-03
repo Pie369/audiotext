@@ -11,6 +11,7 @@ import platform.AVFAudio.AVAudioPlayerDelegateProtocol
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.AVAudioSessionModeSpokenAudio
+import platform.AVFAudio.setActive
 import platform.AVFAudio.AVSpeechBoundary
 import platform.AVFAudio.AVSpeechSynthesisVoice
 import platform.AVFAudio.AVSpeechSynthesizer
@@ -104,7 +105,6 @@ actual object PlatformTts {
                     error = null,
                 )
                 session.setActive(true, error = null)
-                UIApplication.sharedApplication.beginReceivingRemoteControlEvents()
                 sessionActive = true
             } else {
                 session.setActive(true, error = null)
@@ -409,7 +409,6 @@ actual object PlatformTts {
             MPNowPlayingInfoCenter.defaultCenter().nowPlayingInfo = null
             if (sessionActive) {
                 runCatching {
-                    UIApplication.sharedApplication.endReceivingRemoteControlEvents()
                     AVAudioSession.sharedInstance().setActive(false, error = null)
                 }
                 sessionActive = false

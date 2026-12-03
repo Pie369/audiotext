@@ -104,4 +104,28 @@ class OpenExtensionsVerifyTest {
             println("=== STV LIVE OK: gen=${stvGen.novels.size}, search=${stvSearch.novels.size}, detail=${stvDetail.name}, toc=${stvToc.size}")
         }
     }
+
+    @Test
+    fun vbookTtsPluginWithoutRegexpConvertsAndValidates() {
+        val log = platformEngineLogger()
+        val converter = VBookToLeechTextConverter()
+        val persistence = dev.haipham22.leechtext.plugin.util.PluginPersistence(log)
+        val chill =
+            dev.haipham22.leechtext.plugin.vbook.model.VBookPluginEntity(
+                name = "ChillAudio TTS",
+                author = "B",
+                version = 1,
+                source = "https://chillaudio.org",
+                regexp = null,
+                description = "ChillAudio TTS plugin without regexp",
+                locale = "vi_VN",
+                type = "tts",
+                scripts = mutableMapOf("tts" to "tts.js"),
+                scriptContents = mutableMapOf("tts" to "function execute(text) { return Response.success(''); }"),
+            )
+        val entity = converter.convert(chill)
+        assertEquals("^$", entity.regex)
+        assertEquals("tool", entity.group)
+        assertTrue(persistence.validate(entity), "TTS plugin without regexp must pass validation")
+    }
 }

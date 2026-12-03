@@ -109,8 +109,8 @@ class PluginZipExtractor(
             throw VBookPluginException("Encrypted plugin (encrypt: true) — decrypt not supported", code = "encrypted")
         }
 
-        // Validate regex pattern từ metadata
-        entity.regexp?.let { validateRegexPattern(it) }
+        // Validate regex pattern từ metadata (các plugin TTS / Công cụ / AI không có regexp)
+        entity.regexp?.takeIf { it.isNotBlank() }?.let { validateRegexPattern(it) }
 
         // Extract scripts từ src/ (hỗ trợ cả file con trong src/lib/...)
         val scriptContents = extractScripts(zipFile, rootPrefix)

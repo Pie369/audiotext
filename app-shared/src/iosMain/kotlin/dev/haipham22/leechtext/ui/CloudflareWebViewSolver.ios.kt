@@ -6,6 +6,10 @@ import dev.haipham22.leechtext.plugin.js.api.BrowserSolverBridge
 import dev.haipham22.leechtext.util.CookiesUtils
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSHTTPCookie
+import platform.Foundation.NSHTTPCookieDomain
+import platform.Foundation.NSHTTPCookieName
+import platform.Foundation.NSHTTPCookiePath
+import platform.Foundation.NSHTTPCookieValue
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.UIKit.UIColor
@@ -45,8 +49,8 @@ object CloudflareWebViewSolver {
         BrowserSolverBridge.solver = { url, timeoutMs ->
             solve(rootProvider(), url, timeoutMs)
         }
-        BrowserSolverBridge.pageLoader = { url, readyJs, timeoutMs ->
-            loadPage(rootProvider(), url, readyJs, timeoutMs)
+        BrowserSolverBridge.pageLoader = { url, readyJs, timeoutMs, cookieHeader ->
+            loadPage(rootProvider(), url, readyJs, timeoutMs, cookieHeader)
         }
     }
 
@@ -56,6 +60,7 @@ object CloudflareWebViewSolver {
         url: String,
         readyJs: String?,
         timeoutMs: Long,
+        cookieHeader: String?,
     ): String? {
         if (root == null) return null
         RESULT.value = null
@@ -66,6 +71,7 @@ object CloudflareWebViewSolver {
             val popup =
                 PageLoaderViewController(
                     url = url,
+                    cookieHeader = cookieHeader,
                     onWebReady = { web -> holder.value = web },
                     onDismissed = { dismissed.value = true },
                 )
@@ -266,6 +272,7 @@ private class CloudflarePopupViewController(
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 private class PageLoaderViewController(
     private val url: String,
+    private val cookieHeader: String?,
     private val onWebReady: (WKWebView) -> Unit,
     private val onDismissed: () -> Unit,
 ) : UIViewController(nibName = null, bundle = null) {
@@ -291,10 +298,62 @@ private class PageLoaderViewController(
         web.autoresizingMask =
             platform.UIKit.UIViewAutoresizingFlexibleWidth or platform.UIKit.UIViewAutoresizingFlexibleHeight
         web.setBackgroundColor(UIColor.whiteColor)
-        web.customUserAgent = EngineConfig.USER_AGENT
+        // Dùng User-Agent Safari thật của chính iOS WebKit + giữ phiên cookie thật (giống shared context trên PC)
         view.addSubview(web)
         onWebReady(web)
-        web.loadRequest(NSURLRequest(NSURL(string = url)))
+        val nsUrl = NSURL(string = url)
+        val host = nsUrl.host
+        val cleanCookie =
+            cookieHeader
+                ?.replace("\r", " ")
+                ?.replace("\n", " ")
+                ?.trim()
+                ?.removePrefix("Cookie:")
+                ?.removePrefix("cookie:")
+                ?.trim()
+                .orEmpty()
+        if (cleanCookie.isNotEmpty() && !host.isNullOrBlank()) {
+            val store = WKWebsiteDataStore.defaultDataStore().httpCookieStore
+            val cookies =
+                cleanCookie.split(";").mapNotNull { part ->
+                    val eq = part.indexOf('=')
+                    if (eq <= 0) {
+                        null
+                    } else {
+                        val n = part.substring(0, eq).trim()
+                        val v = part.substring(eq + 1).trim()
+                        if (n.isEmpty()) {
+                            null
+                        } else {
+                            val props =
+                                mapOf<Any?, Any>(
+                                    NSHTTPCookieDomain to host,
+                                    NSHTTPCookiePath to "/",
+                                    NSHTTPCookieName to n,
+                                    NSHTTPCookieValue to v,
+                                )
+                            NSHTTPCookie.cookieWithProperties(props)
+                        }
+                    }
+                }
+            if (cookies.isNotEmpty()) {
+                var remaining = cookies.size
+                cookies.forEach { c ->
+                    store.setCookie(c) {
+                        remaining--
+                        if (remaining == 0) {
+                            dispatch_async(dispatch_get_main_queue()) {
+                                web.loadRequest(NSURLRequest(nsUrl))
+                            }
+                        }
+                    }
+                }
+            } else {
+                web.loadRequest(NSURLRequest(nsUrl))
+            }
+        } else {
+            web.loadRequest(NSURLRequest(nsUrl))
+        }
     }
 
     override fun viewDidDisappear(animated: Boolean) {

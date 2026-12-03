@@ -16,9 +16,9 @@ object BrowserSolverBridge {
 
     /**
      * Tải trang cần JS trình duyệt (vd Sáng Tác Việt) qua WebView trên iOS:
-     * mở WKWebView nạp URL, đợi `readyJs` trả về chuỗi khác rỗng (hoặc user tự xác thực),
-     * trả outerHTML để plugin JS phân tích.
+     * mở WKWebView nạp URL (có thể kèm [cookieHeader] đăng nhập), đợi `readyJs` trả về chuỗi khác rỗng
+     * (hoặc user tự xác thực CAPTCHA), trả outerHTML để plugin JS phân tích.
      */
     @Volatile
-    var pageLoader: ((url: String, readyJs: String?, timeoutMs: Long) -> String?)? = null
+    var pageLoader: ((url: String, readyJs: String?, timeoutMs: Long, cookieHeader: String?) -> String?)? = null
 }

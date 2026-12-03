@@ -14,12 +14,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,12 +48,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.haipham22.leechtext.AppInfo
 import dev.haipham22.leechtext.action.BackupService
 import dev.haipham22.leechtext.action.DriveBackupEntry
 import dev.haipham22.leechtext.action.GoogleDriveSyncService
 import dev.haipham22.leechtext.di.engineLoggerFromKoin
 import dev.haipham22.leechtext.ui.IS_IOS
 import dev.haipham22.leechtext.ui.IoDispatcher
+import dev.haipham22.leechtext.ui.openUrl
 import dev.haipham22.leechtext.ui.pickOpenFile
 import dev.haipham22.leechtext.ui.pickSaveFile
 import dev.haipham22.leechtext.ui.shareFile
@@ -85,13 +87,53 @@ internal fun BackupSyncSection(
     val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
 
     val signedIn = settings.googleAccessToken.isNotBlank() || settings.googleRefreshToken.isNotBlank()
+    val effectiveClientId =
+        settings.googleClientId.ifBlank {
+            if (IS_IOS) AppInfo.GOOGLE_CLIENT_ID_IOS else AppInfo.GOOGLE_CLIENT_ID_DESKTOP
+        }
+    val effectiveClientSecret =
+        settings.googleClientSecret.ifBlank {
+            if (IS_IOS) "" else AppInfo.GOOGLE_CLIENT_SECRET_DESKTOP
+        }
     var busy by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var includeChapters by remember { mutableStateOf(false) }
-    var showLoginDialog by remember { mutableStateOf(false) }
+    var showSetupDialog by remember { mutableStateOf(false) }
     var showKeepCountDialog by remember { mutableStateOf(false) }
     var driveBackupsToPick by remember { mutableStateOf<List<DriveBackupEntry>?>(null) }
+
+    fun launchGoogleSignIn(
+        clientId: String,
+        clientSecret: String,
+    ) {
+        busy = true
+        statusText = "Đang mở trang chọn tài khoản Google…"
+        isError = false
+        scope.launch {
+            try {
+                val log = engineLoggerFromKoin()
+                val tok = startPlatformGoogleSignIn(clientId, clientSecret, log)
+                save(
+                    settings.copy(
+                        googleClientId = clientId.trim(),
+                        googleClientSecret = clientSecret.trim(),
+                        googleAccessToken = tok.accessToken,
+                        googleRefreshToken = tok.refreshToken.ifBlank { settings.googleRefreshToken },
+                        googleTokenExpiry = tok.expiresAtMillis,
+                        googleUserEmail = tok.email,
+                    ),
+                )
+                statusText = "Đã đăng nhập Google Drive (${tok.email.ifBlank { "thành công" }})"
+                isError = false
+            } catch (e: Exception) {
+                isError = true
+                statusText = e.message ?: "Đăng nhập Google thất bại"
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     fun reloadAllAfterRestore() {
         val loaded = SettingsRepository.load()
@@ -151,7 +193,16 @@ internal fun BackupSyncSection(
             }
             if (!signedIn) {
                 Button(
-                    onClick = { showLoginDialog = true },
+                    onClick = {
+                        // iOS không cần Client Secret -> 1 chạm mở thẳng "Chọn tài khoản Google"!
+                        // Windows Desktop app theo quy định Google bắt buộc kèm Client Secret (GOCSPX-...).
+                        val ready = effectiveClientId.isNotBlank() && (IS_IOS || effectiveClientSecret.isNotBlank())
+                        if (ready) {
+                            launchGoogleSignIn(effectiveClientId, effectiveClientSecret)
+                        } else {
+                            showSetupDialog = true
+                        }
+                    },
                     enabled = !busy,
                     shape = RoundedCornerShape(26.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = primary),
@@ -159,16 +210,29 @@ internal fun BackupSyncSection(
                 ) {
                     Icon(Icons.Filled.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Đăng nhập")
+                    Text(if (busy) "Đang chờ chọn tài khoản Google…" else "Tiếp tục với Google")
+                }
+                if ((settings.googleClientId.isNotBlank() || settings.googleClientSecret.isNotBlank()) && !busy) {
+                    TextButton(
+                        onClick = { showSetupDialog = true },
+                        modifier = Modifier.align(Alignment.End),
+                    ) { Text("Sửa cấu hình Google OAuth", style = MaterialTheme.typography.labelSmall) }
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { showLoginDialog = true },
+                        onClick = {
+                            val ready = effectiveClientId.isNotBlank() && (IS_IOS || effectiveClientSecret.isNotBlank())
+                            if (ready) {
+                                launchGoogleSignIn(effectiveClientId, effectiveClientSecret)
+                            } else {
+                                showSetupDialog = true
+                            }
+                        },
                         enabled = !busy,
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier.weight(1f),
-                    ) { Text("Cấu hình") }
+                    ) { Text("Đổi tài khoản") }
                     OutlinedButton(
                         onClick = {
                             save(
@@ -187,7 +251,7 @@ internal fun BackupSyncSection(
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Đăng xuất", color = MaterialTheme.colorScheme.error)
                     }
@@ -454,32 +518,36 @@ internal fun BackupSyncSection(
     }
     Spacer(Modifier.height(20.dp))
 
-    // ── Dialog đăng nhập Google Drive ──
-    if (showLoginDialog) {
-        var clientId by remember { mutableStateOf(settings.googleClientId) }
-        var clientSecret by remember { mutableStateOf(settings.googleClientSecret) }
-        var manualToken by remember { mutableStateOf("") }
-        var dialogErr by remember { mutableStateOf<String?>(null) }
-        var signingIn by remember { mutableStateOf(false) }
+    // ── Thiết lập nhanh 1 lần duy nhất (Windows cần kèm Client Secret GOCSPX-... của Desktop app) ──
+    if (showSetupDialog) {
+        var clientId by remember { mutableStateOf(effectiveClientId) }
+        var clientSecret by remember { mutableStateOf(effectiveClientSecret) }
 
         AlertDialog(
-            onDismissRequest = { if (!signingIn) showLoginDialog = false },
-            title = { Text("Liên kết tài khoản Google Drive") },
+            onDismissRequest = { showSetupDialog = false },
+            title = { Text("Bật đăng nhập Google 1 chạm") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         if (IS_IOS) {
-                            "Nhập Google OAuth Client ID (loại iOS) từ Google Cloud Console, hoặc dán Access Token từ Google OAuth Playground."
+                            "Nhập Google OAuth Client ID (iOS) 1 lần duy nhất; từ lần sau bấm \"Tiếp tục với Google\" sẽ mở thẳng trang Chọn tài khoản."
                         } else {
-                            "Nhập Google OAuth Client ID (loại Desktop App) từ Google Cloud Console để đăng nhập tự động qua trình duyệt."
+                            "Client ID Desktop đã được điền sẵn. Theo quy định của Google với ứng dụng Desktop, hãy dán thêm mã Client Secret (bắt đầu bằng GOCSPX-...) 1 lần duy nhất:"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    OutlinedButton(
+                        onClick = { openUrl("https://console.cloud.google.com/auth/clients") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Mở Google Cloud → Clients để copy Client Secret")
+                    }
                     OutlinedTextField(
                         value = clientId,
                         onValueChange = { clientId = it },
                         label = { Text("Google OAuth Client ID") },
+                        placeholder = { Text("xxxx.apps.googleusercontent.com") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -487,95 +555,25 @@ internal fun BackupSyncSection(
                         OutlinedTextField(
                             value = clientSecret,
                             onValueChange = { clientSecret = it },
-                            label = { Text("Client Secret (tùy chọn)") },
+                            label = { Text("Client Secret (bắt buộc cho Windows)") },
+                            placeholder = { Text("GOCSPX-...") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    Button(
-                        enabled = !signingIn && clientId.isNotBlank(),
-                        onClick = {
-                            signingIn = true
-                            dialogErr = null
-                            scope.launch {
-                                try {
-                                    val log = engineLoggerFromKoin()
-                                    val tok = startPlatformGoogleSignIn(clientId, clientSecret, log)
-                                    save(
-                                        settings.copy(
-                                            googleClientId = clientId.trim(),
-                                            googleClientSecret = clientSecret.trim(),
-                                            googleAccessToken = tok.accessToken,
-                                            googleRefreshToken = tok.refreshToken.ifBlank { settings.googleRefreshToken },
-                                            googleTokenExpiry = tok.expiresAtMillis,
-                                            googleUserEmail = tok.email,
-                                        ),
-                                    )
-                                    statusText = "Đã liên kết Google Drive (${tok.email.ifBlank { "thành công" }})"
-                                    isError = false
-                                    showLoginDialog = false
-                                } catch (e: Exception) {
-                                    dialogErr = e.message ?: "Đăng nhập thất bại"
-                                } finally {
-                                    signingIn = false
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(if (signingIn) "Đang chờ xác thực trình duyệt…" else "Đăng nhập qua Google")
-                    }
-
-                    HorizontalDivider()
-                    Text("Hoặc dán Google Access Token trực tiếp:", style = MaterialTheme.typography.labelMedium)
-                    OutlinedTextField(
-                        value = manualToken,
-                        onValueChange = { manualToken = it },
-                        label = { Text("Access Token (ya29....)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedButton(
-                        enabled = !signingIn && manualToken.isNotBlank(),
-                        onClick = {
-                            signingIn = true
-                            dialogErr = null
-                            scope.launch {
-                                try {
-                                    val log = engineLoggerFromKoin()
-                                    val email =
-                                        withContext(IoDispatcher) {
-                                            GoogleDriveSyncService.verifyAccessToken(manualToken, log)
-                                        }
-                                    save(
-                                        settings.copy(
-                                            googleClientId = clientId.trim(),
-                                            googleClientSecret = clientSecret.trim(),
-                                            googleAccessToken = manualToken.trim(),
-                                            googleTokenExpiry = 0L,
-                                            googleUserEmail = email,
-                                        ),
-                                    )
-                                    statusText = "Đã kết nối Google Drive ($email)"
-                                    isError = false
-                                    showLoginDialog = false
-                                } catch (e: Exception) {
-                                    dialogErr = e.message ?: "Token không hợp lệ"
-                                } finally {
-                                    signingIn = false
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Xác nhận Token") }
-
-                    dialogErr?.let { err ->
-                        Text(err, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                    }
                 }
             },
             confirmButton = {
-                TextButton(enabled = !signingIn, onClick = { showLoginDialog = false }) { Text("Đóng") }
+                Button(
+                    enabled = clientId.isNotBlank() && (IS_IOS || clientSecret.isNotBlank()),
+                    onClick = {
+                        showSetupDialog = false
+                        launchGoogleSignIn(clientId.trim(), clientSecret.trim())
+                    },
+                ) { Text("Tiếp tục với Google") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSetupDialog = false }) { Text("Hủy") }
             },
         )
     }

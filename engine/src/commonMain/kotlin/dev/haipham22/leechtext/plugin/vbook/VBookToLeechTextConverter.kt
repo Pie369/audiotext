@@ -20,13 +20,15 @@ class VBookToLeechTextConverter {
 
         validateRequiredFields(vbookPlugin)
 
+        val resolvedRegex = resolveRegex(vbookPlugin)
+
         val entity =
             PluginEntity(
                 name = vbookPlugin.name,
                 author = vbookPlugin.author ?: "vBook",
                 version = convertVersion(vbookPlugin.version),
                 source = vbookPlugin.source,
-                regex = vbookPlugin.regexp,
+                regex = resolvedRegex,
                 describe = vbookPlugin.description,
                 language = mapLocaleToLanguage(vbookPlugin.locale),
                 group = mapTypeToGroup(vbookPlugin.type),
@@ -122,11 +124,29 @@ class VBookToLeechTextConverter {
         return entity
     }
 
-    /** Validate required fields. */
+    /** Validate required fields (cho phép plugin TTS / Công cụ / AI không có regexp). */
     private fun validateRequiredFields(plugin: VBookPluginEntity) {
         require(!plugin.name.isNullOrEmpty()) { "Plugin name is required" }
-        require(!plugin.regexp.isNullOrEmpty()) { "Plugin regexp is required" }
+        val type = plugin.type?.lowercase().orEmpty()
+        val isUtilityPlugin =
+            type in setOf("tts", "tool", "translate", "ai") ||
+                plugin.scripts.containsKey("tts") ||
+                plugin.scriptContents.containsKey("tts")
+        if (!isUtilityPlugin) {
+            require(!plugin.regexp.isNullOrBlank()) { "Plugin regexp is required" }
+        }
         require(plugin.scriptContents.isNotEmpty()) { "Plugin must have at least one script" }
+    }
+
+    /** Tạo regex mặc định an toàn nếu plugin không khai báo regexp (vd ChillAudio TTS, AI, Translate). */
+    private fun resolveRegex(plugin: VBookPluginEntity): String {
+        val explicit = plugin.regexp?.trim()
+        if (!explicit.isNullOrEmpty()) return explicit
+        val type = plugin.type?.lowercase().orEmpty()
+        // Plugin TTS / Công cụ / AI không match URL truyện -> dùng "^$" an toàn
+        if (type in setOf("tts", "tool", "translate", "ai")) return "^$"
+        val host = dev.haipham22.leechtext.util.parseHost(plugin.source.orEmpty())?.removePrefix("www.")
+        return if (!host.isNullOrBlank()) "(www\\.)?${Regex.escape(host)}/.*" else "^$"
     }
 
     /**

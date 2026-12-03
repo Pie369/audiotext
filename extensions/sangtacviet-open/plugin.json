@@ -2,10 +2,10 @@
   "metadata": {
     "name": "Sáng Tác Việt (Open)",
     "author": "LeechText",
-    "version": 10,
+    "version": 11,
     "source": "https://sangtacviet.com",
     "regexp": "(www\\.)?sangtacviet\\.[a-z0-9-]+/.*",
-    "description": "Đọc truyện trên Sáng Tác Việt (bản mở, hỗ trợ đổi tên miền trong Cài đặt nguồn)",
+    "description": "Đọc truyện trên Sáng Tác Việt (bản mở, hỗ trợ đổi tên miền & Cookie đăng nhập trong Cài đặt nguồn)",
     "locale": "vi_VN",
     "language": "javascript",
     "type": "novel",
@@ -16,6 +16,12 @@
       "title": "Tên miền (Domain)",
       "subtitle": "Đổi sang tên miền mới khi web bị sập/đổi domain (vd: https://sangtacviet.com hoặc https://sangtacviet.vip)",
       "default": "https://sangtacviet.com",
+      "mode": "text"
+    },
+    "COOKIE": {
+      "title": "Cookie đăng nhập (tùy chọn)",
+      "subtitle": "Đăng nhập sangtacviet.com -> F12 -> Network -> copy giá trị dòng Cookie trong Request Headers (chứa access=...; useri2=...) dán vào đây để giảm CAPTCHA và đọc chương yêu cầu tài khoản",
+      "default": "",
       "mode": "text"
     }
   },

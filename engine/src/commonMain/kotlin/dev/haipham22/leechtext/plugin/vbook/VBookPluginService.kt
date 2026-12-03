@@ -157,10 +157,14 @@ class VBookPluginService(
         val candHost = parseHost(candidate.source.orEmpty())?.removePrefix("www.")?.lowercase()
         val candName = candidate.name?.replace("(vBook)", "", ignoreCase = true)?.trim()?.lowercase()
         return list.firstOrNull { ex ->
-            (candidate.regex != null && ex.regex == candidate.regex) ||
+            (candidate.regex != null && candidate.regex != "^$" && ex.regex == candidate.regex) ||
                 (
                     candHost != null &&
                         parseHost(ex.source.orEmpty())?.removePrefix("www.")?.lowercase() == candHost &&
+                        ex.name?.replace("(vBook)", "", ignoreCase = true)?.trim()?.lowercase() == candName
+                    ) ||
+                (
+                    candidate.regex == "^$" &&
                         ex.name?.replace("(vBook)", "", ignoreCase = true)?.trim()?.lowercase() == candName
                     )
         }

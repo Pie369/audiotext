@@ -108,17 +108,52 @@ kotlin {
 val generateAppInfo =
     tasks.register("generateAppInfo") {
         val version = providers.gradleProperty("app.version").get()
+        val localPropsFile = rootProject.file("local.properties")
+        val localMap: Map<String, String> =
+            if (localPropsFile.exists()) {
+                localPropsFile.readLines()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains("=") }
+                    .associate { line ->
+                        val idx = line.indexOf('=')
+                        line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+                    }
+            } else {
+                emptyMap()
+            }
+        val googleClientIdDesktop =
+            providers.gradleProperty("google.oauth.clientId.desktop")
+                .orElse(providers.environmentVariable("AUDIOTEXT_GOOGLE_CLIENT_ID_DESKTOP"))
+                .orElse(localMap["google.oauth.clientId.desktop"] ?: "")
+        val googleClientSecretDesktop =
+            providers.gradleProperty("google.oauth.clientSecret.desktop")
+                .orElse(providers.environmentVariable("AUDIOTEXT_GOOGLE_CLIENT_SECRET_DESKTOP"))
+                .orElse(localMap["google.oauth.clientSecret.desktop"] ?: "")
+        val googleClientIdIos =
+            providers.gradleProperty("google.oauth.clientId.ios")
+                .orElse(providers.environmentVariable("AUDIOTEXT_GOOGLE_CLIENT_ID_IOS"))
+                .orElse(localMap["google.oauth.clientId.ios"] ?: "")
         val outFile = File(projectDir, "src/commonMain/generated/dev/haipham22/leechtext/AppInfo.kt")
+        inputs.property("version", version)
+        inputs.property("googleClientIdDesktop", googleClientIdDesktop)
+        inputs.property("googleClientSecretDesktop", googleClientSecretDesktop)
+        inputs.property("googleClientIdIos", googleClientIdIos)
         outputs.file(outFile)
         doLast {
             outFile.parentFile.mkdirs()
+            val dId = googleClientIdDesktop.get().replace("\"", "\\\"")
+            val dSec = googleClientSecretDesktop.get().replace("\"", "\\\"")
+            val iId = googleClientIdIos.get().replace("\"", "\\\"")
             outFile.writeText(
                 """
                 package dev.haipham22.leechtext
 
-                /** Sinh bởi :engine:generateAppInfo từ app.version — KHÔNG sửa tay, KHÔNG commit. */
+                /** Sinh bởi :engine:generateAppInfo từ gradle.properties/local.properties/env — KHÔNG sửa tay, KHÔNG commit. */
                 object AppInfo {
                     const val VERSION = "$version"
+                    const val GOOGLE_CLIENT_ID_DESKTOP = "$dId"
+                    const val GOOGLE_CLIENT_SECRET_DESKTOP = "$dSec"
+                    const val GOOGLE_CLIENT_ID_IOS = "$iId"
                 }
 
                 """.trimIndent(),

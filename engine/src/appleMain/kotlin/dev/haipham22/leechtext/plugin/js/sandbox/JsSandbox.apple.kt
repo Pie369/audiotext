@@ -126,7 +126,8 @@ actual class JsSandbox internal actual constructor(
             val targetUrl = args.getOrNull(0) as? String ?: return@function null
             val readyJs = args.getOrNull(1) as? String
             val timeoutMs = (args.getOrNull(2) as? Double)?.toLong() ?: 90_000L
-            runCatching { loader(targetUrl, readyJs, timeoutMs) }.getOrNull()
+            val cookieHeader = args.getOrNull(3) as? String
+            runCatching { loader(targetUrl, readyJs, timeoutMs, cookieHeader) }.getOrNull()
         }
         evaluate<Any?>(vBookPrelude(), filename = "vbook-prelude.js")
     }
@@ -469,11 +470,12 @@ actual class JsSandbox internal actual constructor(
               var lastHtml = '';
               var lastErr = null;
               var closed = false;
+              var pendingCookie = null;
               var defaultReadyJs = "(function(){ var bodyText = (document.body && document.body.innerText) || ''; var hasCaptcha = !!(document.querySelector('iframe[src*=\"turnstile\"], iframe[src*=\"recaptcha\"], .g-recaptcha, .h-captcha, #captcha') || (bodyText.indexOf('Xác thực') !== -1 && (bodyText.indexOf('Captcha') !== -1 || bodyText.indexOf('mã xác nhận') !== -1 || bodyText.indexOf('Mã xác thực') !== -1))); if (hasCaptcha) return ''; var m = window.location.pathname.match(/\\/truyen\\/[^\\/]+\\/\\d+\\/([^\\/]+)\\/([^\\/]+)/); var el = m ? (document.getElementById('cld-' + m[1] + '-' + m[2]) || document.querySelector(\"[id^='cld-'][id$='-\" + m[2] + \"']\")) : document.querySelector(\"[id^='cld-']\"); if (el && (el.innerText||'').trim().length > 80) return '1'; var mc = document.getElementById('maincontent'); if (mc) { var t = (mc.innerText||'').trim(); if (t.length > 100 && t.indexOf('Nhấp vào để tải') === -1 && t.indexOf('Đang tải nội dung') === -1 && t.indexOf('Vui lòng xác nhận') === -1) return '1'; } return ''; })()";
               function loadUrl(u, timeoutMs) {
                 lastErr = null;
                 closed = false;
-                var h = __browserLoad(u == null ? '' : String(u), defaultReadyJs, Number(timeoutMs) || 90000);
+                var h = __browserLoad(u == null ? '' : String(u), defaultReadyJs, Number(timeoutMs) || 90000, pendingCookie);
                 if (!h) {
                   lastErr = 'Không tải được trang qua trình duyệt WebView iOS (người dùng đã đóng hoặc hết thời gian).';
                   closed = true;
@@ -483,6 +485,7 @@ actual class JsSandbox internal actual constructor(
                 return Html.parse(lastHtml);
               }
               return {
+                setCookies: function (u, c) { pendingCookie = c ? String(c) : null; return this; },
                 launch: function (u, timeout) { return loadUrl(u, timeout || 90000); },
                 launchVisible: function (u, timeout) { return loadUrl(u, timeout || 120000); },
                 html: function () { return lastHtml ? Html.parse(lastHtml) : null; },

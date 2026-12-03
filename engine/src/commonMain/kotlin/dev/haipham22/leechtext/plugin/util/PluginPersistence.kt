@@ -46,14 +46,15 @@ class PluginPersistence(
             return false
         }
 
-        // Có ít nhất một script getter
+        // Có ít nhất một script getter hoặc script phụ (TTS/AI/Tool dùng extraScripts như tts.js/voice.js)
         val hasScript =
             !plugin.chapGetter.isNullOrEmpty() ||
                 !plugin.tocGetter.isNullOrEmpty() ||
                 !plugin.trackGetter.isNullOrEmpty() ||
                 !plugin.genGetter.isNullOrEmpty() ||
                 !plugin.homeGetter.isNullOrEmpty() ||
-                !plugin.detailGetter.isNullOrEmpty()
+                !plugin.detailGetter.isNullOrEmpty() ||
+                !plugin.extraScripts.isNullOrEmpty()
 
         if (!hasScript) {
             log.add("Plugin validation failed: no script content")

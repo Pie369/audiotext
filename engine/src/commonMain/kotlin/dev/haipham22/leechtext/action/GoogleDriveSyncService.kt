@@ -79,7 +79,7 @@ object GoogleDriveSyncService {
                 "response_type" to "code",
                 "scope" to DRIVE_SCOPE,
                 "access_type" to "offline",
-                "prompt" to "consent",
+                "prompt" to "select_account consent",
                 "code_challenge" to codeChallenge,
                 "code_challenge_method" to "S256",
             ).joinToString("&") { (k, v) -> "${urlEncode(k)}=${urlEncode(v)}" }

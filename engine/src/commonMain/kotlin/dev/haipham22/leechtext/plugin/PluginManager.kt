@@ -51,12 +51,15 @@ class PluginManager(
      * Init một lần (idempotent) — load plugin từ đĩa + dedupe; onLoaded hook cho caller
      * orchestration (vd chạy check update sau khi list sẵn sàng) — thay side-effect init cũ.
      */
-    fun initialize(onLoaded: () -> Unit = {}) {
+    fun initialize(
+        onLoaded: () -> Unit = {},
+        seedBuiltInAi: Boolean = true,
+    ) {
         if (initOnce.compareAndSet(0, 1)) {
             scope.launch {
                 loadFromDisk()
                 dedupeByName()
-                BuiltInAiExtensions.ensureSeeded(this@PluginManager, log)
+                if (seedBuiltInAi) BuiltInAiExtensions.ensureSeeded(this@PluginManager, log)
                 initialized = true
                 initializedSignal.complete(Unit)
                 onLoaded()

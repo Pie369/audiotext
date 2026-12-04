@@ -34,7 +34,7 @@ class PluginManagerTest {
         pluginsDir.mkdirs()
         // Load từ temp dir trống (tránh đọc ~/.leechtext thật + tránh
         // checkUpdate quét repo thật của user)
-        pluginManager.initialize()
+        pluginManager.initialize(seedBuiltInAi = false)
         resetFromDisk()
     }
 

@@ -52,8 +52,8 @@ class PluginManager(
      * orchestration (vd chạy check update sau khi list sẵn sàng) — thay side-effect init cũ.
      */
     fun initialize(
-        onLoaded: () -> Unit = {},
         seedBuiltInAi: Boolean = true,
+        onLoaded: () -> Unit = {},
     ) {
         if (initOnce.compareAndSet(0, 1)) {
             scope.launch {

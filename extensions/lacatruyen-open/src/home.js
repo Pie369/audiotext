@@ -3,9 +3,12 @@ function getHost() {
     try { if (typeof BASE_HOST !== "undefined" && BASE_HOST) h = String(BASE_HOST); } catch (e) {}
     if (!h) { try { if (typeof localConfig !== "undefined") h = localConfig.getItem("BASE_HOST") || ""; } catch (e) {} }
     if (!h) { try { if (typeof BASE_URL !== "undefined" && BASE_URL) h = String(BASE_URL); } catch (e) {} }
-    if (!h) h = "https://lacatruyen.email";
+    if (!h) h = "https://lacatruyen.space";
     h = h.trim().replace(/\/+$/, "");
     if (h.indexOf("http") !== 0) h = "https://" + h;
+    if (h === "https://lacatruyen.email" || h === "https://lacatruyen.live" || h === "https://lacatruyen.homes" || h === "https://lacatruyen.vip") {
+        h = "https://lacatruyen.space";
+    }
     return h;
 }
 

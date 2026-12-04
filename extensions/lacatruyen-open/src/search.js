@@ -3,7 +3,7 @@ function getHost() {
     try { if (typeof BASE_HOST !== "undefined" && BASE_HOST) h = String(BASE_HOST); } catch (e) {}
     if (!h) { try { if (typeof localConfig !== "undefined") h = localConfig.getItem("BASE_HOST") || ""; } catch (e) {} }
     if (!h) { try { if (typeof BASE_URL !== "undefined" && BASE_URL) h = String(BASE_URL); } catch (e) {} }
-    if (!h) h = "https://lacatruyen.email";
+    if (!h) h = "https://lacatruyen.space";
     h = h.trim().replace(/\/+$/, "");
     if (h.indexOf("http") !== 0) h = "https://" + h;
     return h;
@@ -11,7 +11,10 @@ function getHost() {
 
 function getMirrors() {
     var primary = getHost();
-    var all = [primary, "https://lacatruyen.email", "https://lacatruyen.live", "https://lacatruyen.homes", "https://lacatruyen.vip"];
+    var oldDomains = { "https://lacatruyen.email": 1, "https://lacatruyen.live": 1, "https://lacatruyen.homes": 1, "https://lacatruyen.vip": 1 };
+    var all = oldDomains[primary]
+        ? ["https://lacatruyen.space", primary, "https://lacatruyen.email", "https://lacatruyen.live", "https://lacatruyen.homes", "https://lacatruyen.vip"]
+        : [primary, "https://lacatruyen.space", "https://lacatruyen.email", "https://lacatruyen.live", "https://lacatruyen.homes", "https://lacatruyen.vip"];
     var out = [], seen = {};
     for (var i = 0; i < all.length; i++) {
         var u = all[i].replace(/\/+$/, "");

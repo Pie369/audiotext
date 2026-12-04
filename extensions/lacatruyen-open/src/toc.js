@@ -3,7 +3,7 @@ function getHost() {
     try { if (typeof BASE_HOST !== "undefined" && BASE_HOST) h = String(BASE_HOST); } catch (e) {}
     if (!h) { try { if (typeof localConfig !== "undefined") h = localConfig.getItem("BASE_HOST") || ""; } catch (e) {} }
     if (!h) { try { if (typeof BASE_URL !== "undefined" && BASE_URL) h = String(BASE_URL); } catch (e) {} }
-    if (!h) h = "https://lacatruyen.email";
+    if (!h) h = "https://lacatruyen.space";
     h = h.trim().replace(/\/+$/, "");
     if (h.indexOf("http") !== 0) h = "https://" + h;
     return h;
@@ -300,13 +300,25 @@ var LACA_KEY = "T5Vv41K5zJBHhtODBnOTdrl3shZVEPqzb16Hzfuh4J5tWrb0";
 
 function getMirrors() {
     var primary = getHost();
-    var all = [primary, "https://lacatruyen.email", "https://lacatruyen.live", "https://lacatruyen.homes", "https://lacatruyen.vip"];
+    var oldDomains = { "https://lacatruyen.email": 1, "https://lacatruyen.live": 1, "https://lacatruyen.homes": 1, "https://lacatruyen.vip": 1 };
+    var all = oldDomains[primary]
+        ? ["https://lacatruyen.space", primary, "https://lacatruyen.email", "https://lacatruyen.live", "https://lacatruyen.homes", "https://lacatruyen.vip"]
+        : [primary, "https://lacatruyen.space", "https://lacatruyen.email", "https://lacatruyen.live", "https://lacatruyen.homes", "https://lacatruyen.vip"];
     var out = [], seen = {};
     for (var i = 0; i < all.length; i++) {
         var u = all[i].replace(/\/+$/, "");
         if (!seen[u]) { seen[u] = true; out.push(u); }
     }
     return out;
+}
+
+function detectCanonicalHost(doc, fallbackHost) {
+    try {
+        var canon = doc.select("link[rel='canonical']").attr("href") || doc.select("meta[property='og:url']").attr("content") || "";
+        var m = canon.match(/^(https?:\/\/[^\/]+)/i);
+        if (m && m[1]) return m[1].replace(/\/+$/, "");
+    } catch (e) {}
+    return fallbackHost;
 }
 
 function pathOf(u) {
@@ -337,6 +349,10 @@ function execute(url) {
     var perPage = 500;
     var list = [];
     var seen = {};
+    var apiHosts = [host];
+    for (var ah = 0; ah < mirrors.length; ah++) {
+        if (apiHosts.indexOf(mirrors[ah]) === -1) apiHosts.push(mirrors[ah]);
+    }
     for (var page = 1; page <= 20; page++) {
         var payload = JSON.stringify({
             id_story: aesSaltedEncrypt(storyId, LACA_KEY),
@@ -344,22 +360,36 @@ function execute(url) {
             items_per_page: aesSaltedEncrypt(String(perPage), LACA_KEY),
             order: aesSaltedEncrypt("ASC", LACA_KEY)
         });
-        var apiRes = fetch(host + "/api/chapters/list-chapters", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Referer": target,
-                "Origin": host
-            },
-            body: payload
-        });
-        if (!apiRes.ok) {
-            if (list.length === 0) return Response.error("Lỗi tải danh sách chương La Cà Truyện (HTTP " + apiRes.status + ").");
+        var apiRes = null;
+        var apiStatus = 0;
+        for (var hi = 0; hi < apiHosts.length; hi++) {
+            var hCand = apiHosts[hi];
+            var tryRes = fetch(hCand + "/api/chapters/list-chapters", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Referer": hCand + rel,
+                    "Origin": hCand
+                },
+                body: payload
+            });
+            if (tryRes.ok) {
+                var parsedTry = null;
+                try { parsedTry = tryRes.json(); } catch (e) {}
+                if (parsedTry && parsedTry.data) {
+                    apiRes = parsedTry;
+                    host = hCand;
+                    apiHosts = [hCand];
+                    break;
+                }
+            }
+            apiStatus = tryRes.status;
+        }
+        if (!apiRes) {
+            if (list.length === 0) return Response.error("Lỗi tải danh sách chương La Cà Truyện (HTTP " + apiStatus + ").");
             break;
         }
-        var json = apiRes.json();
-        if (!json || !json.data) break;
-        var decoded = aesSaltedDecrypt(json.data, LACA_KEY);
+        var decoded = aesSaltedDecrypt(apiRes.data, LACA_KEY);
         if (!decoded) break;
         var arr = JSON.parse(decoded);
         if (!arr || !arr.length) break;

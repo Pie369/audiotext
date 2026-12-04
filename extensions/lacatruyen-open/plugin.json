@@ -2,10 +2,10 @@
   "metadata": {
     "name": "La Cà Truyện (Open)",
     "author": "LeechText",
-    "version": 9,
-    "source": "https://lacatruyen.email",
+    "version": 10,
+    "source": "https://lacatruyen.space",
     "regexp": "(www\\.)?lacatruyen\\.[a-z0-9-]+/.*",
-    "description": "Đọc truyện trên La Cà Truyện (bản mở, hỗ trợ đổi tên miền và dán Cookie tài khoản để đọc full chương)",
+    "description": "Đọc truyện trên La Cà Truyện (bản mở, hỗ trợ đổi tên miền lacatruyen.space và dán Cookie tài khoản để đọc full chương)",
     "locale": "vi_VN",
     "language": "javascript",
     "type": "novel",
@@ -14,13 +14,13 @@
   "config": {
     "BASE_HOST": {
       "title": "Tên miền (Domain)",
-      "subtitle": "Đổi sang tên miền mới khi web bị sập/đổi domain (vd: https://lacatruyen.email)",
-      "default": "https://lacatruyen.email",
+      "subtitle": "Đổi sang tên miền mới khi web bị sập/đổi domain (vd: https://lacatruyen.space)",
+      "default": "https://lacatruyen.space",
       "mode": "text"
     },
     "COOKIE": {
       "title": "Cookie đăng nhập (tùy chọn)",
-      "subtitle": "Đăng nhập lacatruyen.email -> mở F12 -> Network -> bấm vào 1 request bất kỳ -> copy nguyên giá trị dòng Cookie trong Request Headers (chứa token=...) dán vào đây",
+      "subtitle": "Đăng nhập lacatruyen.space -> mở F12 -> Network -> bấm vào 1 request bất kỳ -> copy nguyên giá trị dòng Cookie trong Request Headers (chứa token=...) dán vào đây",
       "default": "",
       "mode": "text"
     }

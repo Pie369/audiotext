@@ -59,9 +59,10 @@ object JsApiSetup {
         extraScripts: Map<String, String>?,
         log: EngineLogger,
     ) {
+        val hasConfigScript = extraScripts?.containsKey("config.js") == true
         val baseUrlOverride = pluginConfig?.get("BASE_URL")?.trim()?.removeSuffix("/")?.takeIf { it.isNotEmpty() }
-        injectBaseUrl(ctx, scope, baseUrlOverride ?: baseUrl, extraScripts, forceOverride = baseUrlOverride != null)
-        injectPluginConfig(ctx, scope, pluginConfig)
+        injectBaseUrl(ctx, scope, baseUrlOverride ?: baseUrl, extraScripts)
+        injectPluginConfig(ctx, scope, pluginConfig, hasConfigScript)
         registerLocalConfig(ctx, scope, pluginConfig)
 
         ScriptableObject.putProperty(scope, "Html", Html(log))
@@ -109,10 +110,9 @@ object JsApiSetup {
         scope: Scriptable,
         baseUrl: String?,
         extraScripts: Map<String, String>?,
-        forceOverride: Boolean = false,
     ) {
         val hasConfigScript = extraScripts?.containsKey("config.js") == true
-        if (baseUrl != null && (forceOverride || !hasConfigScript)) {
+        if (baseUrl != null && !hasConfigScript) {
             val escaped = escapeJsString(baseUrl)
             ctx.evaluateString(scope, "var BASE_URL = \"$escaped\";", "baseUrl", 1, null)
         }
@@ -131,11 +131,12 @@ object JsApiSetup {
         ctx: Context,
         scope: Scriptable,
         pluginConfig: Map<String, String>?,
+        hasConfigScript: Boolean = false,
     ) {
         // vd config DOMAIN default "https://x.com" → const DOMAIN = "https://x.com"
         pluginConfig?.forEach { (key, value) ->
-            // Không ghi đè BASE_URL bằng chuỗi rỗng mặc định
-            if (key == "BASE_URL" && value.isBlank()) return@forEach
+            // Không ghi đè BASE_URL khi rỗng hoặc khi plugin có config.js (sẽ override sau load('config.js'))
+            if (key == "BASE_URL" && (value.isBlank() || hasConfigScript)) return@forEach
             if (key.isNotEmpty() && key.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) {
                 ScriptableObject.putProperty(scope, key, value)
                 ctx.wrapFactory.isJavaPrimitiveWrap = false

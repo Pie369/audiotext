@@ -69,8 +69,9 @@ class OpenExtensionsVerifyTest {
                 .first { it.exists() }
 
         kotlinx.coroutines.runBlocking {
-            // 1. La Cà Truyện (Open) v5 — home, gen, search (POST API), detail, toc, chap
+            // 1. La Cà Truyện (Open) v10 — test cả trường hợp user cũ còn lưu BASE_HOST=lacatruyen.email + URL cũ!
             val laca = converter.convert(extractor.extractFromZip(File(extDir, "lacatruyen-open.zip").absolutePath.toPath()))
+            laca.config = (laca.config ?: mutableMapOf()).toMutableMap().apply { put("BASE_HOST", "https://lacatruyen.email") }
             val lacaBrowse = dev.haipham22.leechtext.plugin.js.loader.BrowseLoader.with(laca, log)
             val lacaTabs = lacaBrowse.menu("home")
             assertTrue(!lacaTabs.isNullOrEmpty(), "LaCa home tabs empty")
@@ -78,14 +79,48 @@ class OpenExtensionsVerifyTest {
             assertTrue(lacaGen != null && lacaGen.novels.isNotEmpty(), "LaCa gen empty")
             val lacaSearch = lacaBrowse.novels("search", "thanh", "1")
             assertTrue(lacaSearch != null && lacaSearch.novels.isNotEmpty(), "LaCa search('thanh') returned 0 results")
-            val lacaUrl = lacaSearch.novels.first().link!!
-            val lacaDetail = dev.haipham22.leechtext.plugin.js.loader.DetailLoader.with(laca, log).load(lacaUrl)
-            assertNotNull(lacaDetail?.name, "LaCa detail null")
-            val lacaToc = dev.haipham22.leechtext.plugin.js.loader.ListLoader.with(laca, log).load(lacaUrl)
-            assertTrue(!lacaToc.isNullOrEmpty(), "LaCa toc empty")
+            val oldStoryUrl = "https://lacatruyen.email/story/xuyen-nhanh-phao-hoi-chuyen-tri-moi-loai-vo-liem-si"
+            val lacaDetail = dev.haipham22.leechtext.plugin.js.loader.DetailLoader.with(laca, log).load(oldStoryUrl)
+            assertNotNull(lacaDetail?.name, "LaCa detail null for old domain URL")
+            val lacaToc = dev.haipham22.leechtext.plugin.js.loader.ListLoader.with(laca, log).load(oldStoryUrl)
+            assertTrue(!lacaToc.isNullOrEmpty(), "LaCa toc empty for old domain URL")
             val lacaChap = dev.haipham22.leechtext.plugin.js.loader.TextLoader.with(laca, log).load(lacaToc.first().url!!)
             assertTrue(!lacaChap.isNullOrBlank() && lacaChap.length > 100, "LaCa chap empty/short")
             println("=== LACA LIVE OK: search=${lacaSearch.novels.size}, detail=${lacaDetail.name}, toc=${lacaToc.size}, chapLen=${lacaChap.length}")
+
+            // 1b. Kho Truyện Chữ (Open)
+            val ktc = converter.convert(extractor.extractFromZip(File(extDir, "khotruyenchu-open.zip").absolutePath.toPath()))
+            val ktcBrowse = dev.haipham22.leechtext.plugin.js.loader.BrowseLoader.with(ktc, log)
+            val ktcTabs = ktcBrowse.menu("home")
+            assertTrue(!ktcTabs.isNullOrEmpty(), "KTC home tabs empty")
+            val ktcGen = ktcBrowse.novels("gen", ktcTabs.first().input, "1")
+            assertTrue(ktcGen != null && ktcGen.novels.isNotEmpty(), "KTC gen empty")
+            val ktcUrl = ktcGen.novels.first().link!!
+            val ktcDetail = dev.haipham22.leechtext.plugin.js.loader.DetailLoader.with(ktc, log).load(ktcUrl)
+            assertNotNull(ktcDetail?.name, "KTC detail null")
+            val ktcToc = dev.haipham22.leechtext.plugin.js.loader.ListLoader.with(ktc, log).load(ktcUrl)
+            assertTrue(!ktcToc.isNullOrEmpty(), "KTC toc empty")
+            println("=== KTC LIVE OK: gen=${ktcGen.novels.size}, detail=${ktcDetail.name}, toc=${ktcToc.size}")
+
+            // 1c. TruyenVN (truyenvn.my) nếu có trong thư mục plugin local
+            val userPluginDir = File(System.getProperty("user.home"), ".leechtext/tools/plugins")
+            val truyenvnFile = File(userPluginDir, "467c360a-8100-c273-5920-dcb72f086e24.plugin")
+            if (truyenvnFile.exists()) {
+                val tvn = dev.haipham22.leechtext.util.LeechJson.decodeFromString<dev.haipham22.leechtext.entities.PluginEntity>(truyenvnFile.readText())
+                val tvnBrowse = dev.haipham22.leechtext.plugin.js.loader.BrowseLoader.with(tvn, log)
+                val tvnTabs = tvnBrowse.menu("home")
+                assertTrue(!tvnTabs.isNullOrEmpty(), "TruyenVN home tabs empty")
+                val tvnGen = tvnBrowse.novels("gen", tvnTabs.first().input, "1")
+                assertTrue(tvnGen != null && tvnGen.novels.isNotEmpty(), "TruyenVN gen empty")
+                val tvnUrl = tvnGen.novels.first().link!!
+                val tvnDetail = dev.haipham22.leechtext.plugin.js.loader.DetailLoader.with(tvn, log).load(tvnUrl)
+                assertNotNull(tvnDetail?.name, "TruyenVN detail null")
+                val tvnToc = dev.haipham22.leechtext.plugin.js.loader.ListLoader.with(tvn, log).load(tvnUrl)
+                assertTrue(!tvnToc.isNullOrEmpty(), "TruyenVN toc empty")
+                val tvnChap = dev.haipham22.leechtext.plugin.js.loader.TextLoader.with(tvn, log).load(tvnToc.first().url!!)
+                assertTrue(!tvnChap.isNullOrBlank(), "TruyenVN chap empty")
+                println("=== TRUYENVN LIVE OK: gen=${tvnGen.novels.size}, detail=${tvnDetail.name}, toc=${tvnToc.size}, chapLen=${tvnChap.length}")
+            }
 
             // 2. Sáng Tác Việt (Open) v8 — home, gen, search, detail, toc (including mirror fallback)
             val stv = converter.convert(extractor.extractFromZip(File(extDir, "sangtacviet-open.zip").absolutePath.toPath()))

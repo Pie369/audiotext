@@ -140,11 +140,23 @@ class Ebook(
         if (fs.exists(custom)) {
             return runCatching { fs.read(custom) { readByteArray() } }.getOrNull()
         }
-        val url = properties.cover ?: return null
+        val rawUrl = properties.cover ?: return null
+        val noRef = rawUrl.contains("referrerpolicy=no-referrer", ignoreCase = true)
+        val clean = rawUrl.substringBefore("#").trim().let { if (it.startsWith("//")) "https:$it" else it }
+        val refOrigin =
+            properties.url?.let {
+                Regex("""^(https?://[^/?#]+)""", RegexOption.IGNORE_CASE).find(it.trim())?.groupValues?.get(1)?.plus("/")
+            }
+        val candidates = if (noRef) listOf<String?>(null) else listOf(refOrigin, null).distinct()
         return runCatching {
             fs.createDirectories(dataDir)
-            val b = dev.haipham22.leechtext.plugin.js.api.Http(log).get(url).bytes()
-            if (b.isNotEmpty()) b else error("empty cover")
+            for (ref in candidates) {
+                val http = dev.haipham22.leechtext.plugin.js.api.Http(log).get(clean)
+                if (!ref.isNullOrBlank()) http.header("Referer", ref)
+                val b = runCatching { http.bytes() }.getOrNull()
+                if (b != null && b.isNotEmpty() && imageExtension(b) != null) return@runCatching b
+            }
+            error("empty cover")
         }.getOrNull()
     }
 

@@ -440,6 +440,7 @@ private fun LibraryGrid(
                         b.cover,
                         log = state.log,
                         modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+                        refererOrigin = b.url,
                     )
                 },
                 // ponytail: proxy "chưa tải xong" — chưa phải unread thật;

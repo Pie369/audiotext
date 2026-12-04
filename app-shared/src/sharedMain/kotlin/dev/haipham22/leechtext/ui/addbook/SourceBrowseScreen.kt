@@ -197,7 +197,12 @@ private fun ColumnScope.SourceBrowseNovels(state: SourceBrowseState) {
         modifier = Modifier.fillMaxWidth().weight(1f),
     ) {
         gridItems(state.novels, key = { it.link ?: it.name ?: it.hashCode().toString() }) { novel ->
-            BrowseNovelTile(novel, onClick = { state.openNovel(novel) }, log = state.log)
+            BrowseNovelTile(
+                novel,
+                onClick = { state.openNovel(novel) },
+                log = state.log,
+                refererOrigin = novel.host?.takeIf { it.isNotBlank() } ?: state.plugin.source ?: novel.link,
+            )
         }
         if (state.nextPage != null) {
             item(key = "load-more") {
@@ -221,6 +226,7 @@ fun BrowseNovelTile(
     onClick: () -> Unit,
     log: EngineLogger,
     modifier: Modifier = Modifier,
+    refererOrigin: String? = null,
 ) {
     Column(modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Box(
@@ -230,7 +236,12 @@ fun BrowseNovelTile(
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
-            CoverImage(novel.cover, log = log, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+            CoverImage(
+                novel.cover,
+                log = log,
+                modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+                refererOrigin = refererOrigin ?: novel.host?.takeIf { it.isNotBlank() } ?: novel.link,
+            )
         }
         Text(
             novel.name ?: "?",

@@ -204,6 +204,7 @@ fun AddBookUrlDialog(
                             book.cover,
                             log = log,
                             modifier = Modifier.size(width = 72.dp, height = 108.dp).clip(MaterialTheme.shapes.small),
+                            refererOrigin = book.url,
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(

@@ -160,6 +160,7 @@ private fun BookCoverMetaRow(
                 book.cover,
                 log = log,
                 modifier = Modifier.width(110.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)),
+                refererOrigin = book.url,
             )
             if (onChangeCover != null) {
                 // Đổi ảnh bìa khi thiếu/hỏng — chọn file thay thế (owner 2026-08-27)

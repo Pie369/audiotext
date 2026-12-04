@@ -125,6 +125,7 @@ private fun HistoryRow(
             book.cover,
             log = log,
             modifier = Modifier.size(width = 48.dp, height = 72.dp).clip(MaterialTheme.shapes.small),
+            refererOrigin = book.url,
         )
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

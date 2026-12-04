@@ -309,7 +309,7 @@ internal fun ReaderTtsOverlay(
                             .clip(CircleShape)
                             .clickable { tts.expanded = true },
                     ) {
-                        CoverImage(book.cover, log = log, modifier = Modifier.fillMaxSize())
+                        CoverImage(book.cover, log = log, modifier = Modifier.fillMaxSize(), refererOrigin = book.url)
                     }
                     IconButton(onClick = { tts.togglePlayPause() }, modifier = Modifier.size(36.dp)) {
                         Icon(
@@ -533,6 +533,7 @@ internal fun ReaderTtsOverlay(
                         book.cover,
                         log = log,
                         modifier = Modifier.size(width = 200.dp, height = 260.dp).clip(RoundedCornerShape(16.dp)),
+                        refererOrigin = book.url,
                     )
                     Text(
                         book.name ?: "Audiotext",

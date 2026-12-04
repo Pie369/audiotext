@@ -56,21 +56,54 @@ private fun decodeDataUri(url: String): ByteArray? = runCatching {
     kotlin.io.encoding.Base64.decode(url.substringAfter(","))
 }.getOrNull()
 
+private fun extractOriginUrl(raw: String?): String? {
+    val clean = raw?.trim().orEmpty()
+    if (clean.isEmpty()) return null
+    val normalized = if (clean.startsWith("//")) "https:$clean" else clean
+    val m = Regex("""^(https?://[^/?#]+)""", RegexOption.IGNORE_CASE).find(normalized) ?: return null
+    return m.groupValues[1] + "/"
+}
+
 private suspend fun fetchCoverBitmap(
     url: String,
     log: EngineLogger,
+    refererOrigin: String? = null,
 ): ImageBitmap? = withContext(IoDispatcher) {
     runCatching {
-        val bytes =
-            when {
-                url.startsWith("data:") -> decodeDataUri(url)
+        when {
+            url.startsWith("data:") -> decodeDataUri(url)?.takeIf { it.isNotEmpty() }?.let(::decodeImageBitmap)
 
-                url.startsWith("/") || url.startsWith(FILE_URL_PREFIX) ->
-                    FileSystem.SYSTEM.read(url.removePrefix(FILE_URL_PREFIX).toPath()) { readByteArray() }
-
-                else -> Http(log).get(url.substringBefore("#").trim()).bytes()
+            url.startsWith("/") && !url.startsWith("//") || url.startsWith(FILE_URL_PREFIX) -> {
+                val bytes = FileSystem.SYSTEM.read(url.removePrefix(FILE_URL_PREFIX).toPath()) { readByteArray() }
+                if (bytes.isNotEmpty()) decodeImageBitmap(bytes) else null
             }
-        if (bytes != null && bytes.size > 0) decodeImageBitmap(bytes) else null
+
+            else -> {
+                val noReferrer = url.contains("referrerpolicy=no-referrer", ignoreCase = true)
+                val cleanRaw = url.substringBefore("#").trim()
+                val cleanUrl = if (cleanRaw.startsWith("//")) "https:$cleanRaw" else cleanRaw
+                if (cleanUrl.isEmpty()) return@runCatching null
+                val refOrigin = extractOriginUrl(refererOrigin)
+                val imgOrigin = extractOriginUrl(cleanUrl)
+                val referers =
+                    if (noReferrer) {
+                        listOf<String?>(null)
+                    } else {
+                        listOf(refOrigin, null, imgOrigin).distinct()
+                    }
+                for (ref in referers) {
+                    val bmp =
+                        runCatching {
+                            val http = Http(log).get(cleanUrl)
+                            if (!ref.isNullOrBlank()) http.header("Referer", ref)
+                            val bytes = http.bytes()
+                            if (bytes != null && bytes.isNotEmpty()) decodeImageBitmap(bytes) else null
+                        }.getOrNull()
+                    if (bmp != null) return@runCatching bmp
+                }
+                null
+            }
+        }
     }.getOrNull()
 }
 
@@ -80,20 +113,21 @@ fun CoverImage(
     log: EngineLogger,
     modifier: Modifier = Modifier,
     size: Dp? = null,
+    refererOrigin: String? = null,
 ) {
     // File local (cover user thay) → bust theo mtime: replaceCover ghi đè CÙNG path,
     // remember(url) + cache theo url giữ bitmap cũ mãi (bug 260906: thoát vào lại mới thấy)
     val fileBust =
-        url?.takeIf { it.startsWith("/") || it.startsWith(FILE_URL_PREFIX) }?.let {
+        url?.takeIf { (it.startsWith("/") && !it.startsWith("//")) || it.startsWith(FILE_URL_PREFIX) }?.let {
             runCatching {
                 FileSystem.SYSTEM.metadataOrNull(it.removePrefix(FILE_URL_PREFIX).toPath())?.lastModifiedAtMillis
             }.getOrNull()
         }
     var bitmap by remember(url, fileBust) { mutableStateOf(coverCache[url]) }
     var failed by remember(url, fileBust) { mutableStateOf(false) }
-    LaunchedEffect(url, fileBust) {
+    LaunchedEffect(url, fileBust, refererOrigin) {
         if (url.isNullOrBlank() || bitmap != null) return@LaunchedEffect
-        val bmp = fetchCoverBitmap(url, log)
+        val bmp = fetchCoverBitmap(url, log, refererOrigin = refererOrigin)
         if (bmp != null) {
             coverCache[url] = bmp
             bitmap = bmp

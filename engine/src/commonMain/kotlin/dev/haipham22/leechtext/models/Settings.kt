@@ -88,6 +88,7 @@ data class Settings(
         /** Phông chữ & tỷ lệ kích thước chữ toàn giao diện app (system | roboto | hanken | roboto_condensed | literata | noticia). */
         @SerialName("ui_font") var uiFont: String = "system",
         @SerialName("ui_font_scale") var uiFontScale: Float = 1.0f,
+        @SerialName("keep_screen_on_reading_audio") var keepScreenOnReadingAudio: Boolean = true,
         /** Đồng bộ & sao lưu Google Drive. */
         @SerialName("google_client_id") var googleClientId: String = "",
         @SerialName("google_client_secret") var googleClientSecret: String = "",

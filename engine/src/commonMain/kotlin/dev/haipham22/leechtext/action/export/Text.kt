@@ -286,7 +286,16 @@ class Text(
         var result = content
         for (trashRule: Trash in settings.trash) {
             if (trashRule.replace) {
-                result = result.replace(unescapeTrashPattern(trashRule.src).toRegex(), unescapeTrashPattern(trashRule.to))
+                val src = unescapeTrashPattern(trashRule.src)
+                if (src.isEmpty()) continue
+                val to = unescapeTrashPattern(trashRule.to)
+                val regex = runCatching { src.toRegex() }.getOrNull()
+                result =
+                    if (regex != null) {
+                        runCatching { result.replace(regex, to) }.getOrElse { result.replace(src, to) }
+                    } else {
+                        result.replace(src, to)
+                    }
             }
         }
         return normalizeVietnamese(result)

@@ -86,7 +86,7 @@ val ReaderFontKeys =
 /** Key không hợp lệ (file setting.json cũ/tay sửa) → fallback Default. */
 @Composable
 fun readerFontFamily(key: String): FontFamily = when {
-    key.startsWith("file:") -> userFontFamily(key.removePrefix("file:")) ?: FontFamily.Default
+    key.startsWith("file:") -> cachedUserFontFamily(key.removePrefix("file:")) ?: FontFamily.Default
 
     else ->
         when (key) {
@@ -147,6 +147,48 @@ internal fun toParagraphs(
     return text.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
 }
 
+/**
+ * Chuẩn hóa pattern Lọc rác: tự động cắt bỏ cặp dấu `/` ở đầu/cuối nếu user nhập kiểu JS Regex
+ * (vd `/quảng cáo/i` → `(?i)quảng cáo`, `/pattern/` → `pattern`).
+ */
+internal fun normalizeTrashRegexPattern(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.length >= 2 && trimmed.startsWith("/")) {
+        val lastSlash = trimmed.lastIndexOf('/')
+        if (lastSlash > 0) {
+            val body = trimmed.substring(1, lastSlash)
+            val flags = trimmed.substring(lastSlash + 1)
+            if (flags.all { it in "gimsuy" }) {
+                val prefix =
+                    buildString {
+                        if ('i' in flags) append("i")
+                        if ('m' in flags) append("m")
+                        if ('s' in flags) append("s")
+                    }
+                return if (prefix.isNotEmpty()) "(?$prefix)$body" else body
+            }
+        }
+    }
+    return raw
+}
+
+/** Kiểm tra cú pháp Regex cho màn hình Lọc rác — trả null nếu hợp lệ, ngược lại trả thông báo lỗi. */
+internal fun validateTrashRegexPattern(raw: String): String? {
+    val normalized = normalizeTrashRegexPattern(raw)
+    if (normalized.isEmpty()) return null
+    val unescaped =
+        normalized
+            .replace("\\n", "\n")
+            .replace("\\r", "\r")
+            .replace("\\t", "\t")
+    return try {
+        Regex(unescaped)
+        null
+    } catch (e: Exception) {
+        e.message ?: "Biểu thức Regex không hợp lệ"
+    }
+}
+
 private fun applyTrashRules(
     text: String,
     trashRules: List<dev.haipham22.leechtext.models.Trash>,
@@ -154,17 +196,35 @@ private fun applyTrashRules(
     var result = text
     for (rule in trashRules) {
         if (rule.replace) {
+            val rawSrc = rule.src ?: continue
             val src =
-                rule.src
-                    ?.replace("\\n", "\n")
-                    ?.replace("\\r", "\r")
-                    ?.replace("\\t", "\t") ?: continue
+                normalizeTrashRegexPattern(rawSrc)
+                    .replace("\\n", "\n")
+                    .replace("\\r", "\r")
+                    .replace("\\t", "\t")
+            if (src.isEmpty()) continue
             val to =
                 rule.to
                     ?.replace("\\n", "\n")
                     ?.replace("\\r", "\r")
                     ?.replace("\\t", "\t") ?: ""
-            result = result.replace(src.toRegex(), to)
+            // Bọc try/catch chống PatternSyntaxException làm sập app (SIGABRT) — fallback thay chuỗi thuần
+            val regex =
+                try {
+                    Regex(src)
+                } catch (_: Exception) {
+                    null
+                }
+            result =
+                if (regex != null) {
+                    try {
+                        result.replace(regex, to)
+                    } catch (_: Exception) {
+                        result.replace(src, to)
+                    }
+                } else {
+                    result.replace(src, to)
+                }
         }
     }
     return result
@@ -296,6 +356,8 @@ fun ChapterReader(
 
     var showDisplay by remember { mutableStateOf(false) }
     var showChapterPicker by remember { mutableStateOf(false) }
+    var showAiTranslate by remember(idx) { mutableStateOf(false) }
+    var showAiAssistant by remember(idx) { mutableStateOf(false) }
     val globalTts = LocalGlobalTts.current
     val activeTtsHighlight =
         if (globalTts != null && globalTts.active && globalTts.book?.url == book.url && globalTts.chapterIndex == idx) {
@@ -303,8 +365,27 @@ fun ChapterReader(
         } else {
             null
         }
-    LaunchedEffect(book.url, idx, state.chapterText) {
+    // Luôn nạp lại trashRules mới nhất mỗi khi vào lại reader (sau khi sửa ở Cài đặt → Lọc rác)
+    LaunchedEffect(Unit) {
+        trashRules = dev.haipham22.leechtext.util.SettingsRepository.load().trash
+    }
+    LaunchedEffect(book.url, idx, state.chapterText, trashRules) {
         globalTts?.syncChapterTextIfMatching(book, idx, state.chapterText, trashRules)
+    }
+
+    // Giữ sáng màn hình iOS khi vừa nghe audio vừa mở màn hình đọc truyện có highlight;
+    // khi chỉ nghe (mở Full Player / rời màn đọc / tạm dừng) → trả về tự tắt theo hệ thống!
+    val keepScreenOn =
+        dev.haipham22.leechtext.ui.theme.AppThemePref.keepScreenOnReadingAudio &&
+            globalTts != null &&
+            globalTts.active &&
+            globalTts.playing &&
+            !globalTts.expanded
+    androidx.compose.runtime.DisposableEffect(keepScreenOn) {
+        dev.haipham22.leechtext.ui.setPlatformKeepScreenOn(keepScreenOn)
+        onDispose {
+            dev.haipham22.leechtext.ui.setPlatformKeepScreenOn(false)
+        }
     }
 
     // Toast xác nhận bookmark (dogfood 260906 — bấm xong chỉ thấy icon đổ màu, mù nghĩa)
@@ -399,6 +480,8 @@ fun ChapterReader(
                     onToggleTts = {
                         globalTts?.toggleOrStart(book, idx, state.chapterText, trashRules)
                     },
+                    onAiTranslate = { showAiTranslate = true },
+                    onAiAssistant = { showAiAssistant = true },
                     gestures =
                     ChromeGestures(
                         onToggle = {
@@ -435,6 +518,26 @@ fun ChapterReader(
                 )
             }
             BookmarkToast(bookmarkSaved, idx, onTimeout = { bookmarkSaved = false })
+            if (showAiTranslate) {
+                ReaderAiTranslateDialog(
+                    state = state,
+                    chapterText = state.chapterText,
+                    onApplyTranslation = { translated ->
+                        state.chapterText = translated
+                        state.saveChapter()
+                        showAiTranslate = false
+                    },
+                    onDismiss = { showAiTranslate = false },
+                )
+            }
+            if (showAiAssistant) {
+                ReaderAiAssistantDialog(
+                    state = state,
+                    chapterTitle = chapter.chapName ?: "Chương ${idx + 1}",
+                    chapterText = state.chapterText,
+                    onDismiss = { showAiAssistant = false },
+                )
+            }
         }
     }
     // key theo lựa chọn hiển thị — MaterialTheme M3 remember scheme đầu rồi mutate tại chỗ,
@@ -651,6 +754,8 @@ internal class ReaderUiCallbacks(
     val onToggleFullscreen: () -> Unit,
     val onEditChange: (Boolean) -> Unit,
     val onToggleTts: () -> Unit = {},
+    val onAiTranslate: () -> Unit = {},
+    val onAiAssistant: () -> Unit = {},
     gestures: ChromeGestures,
 ) {
     val gestures = gestures
@@ -690,6 +795,8 @@ private fun ReaderContent(
                     onPickChapter = visibility.onPickChapter,
                     onBookmark = visibility.onBookmarkSaved,
                     onToggleTts = callbacks.onToggleTts,
+                    onAiTranslate = callbacks.onAiTranslate,
+                    onAiAssistant = callbacks.onAiAssistant,
                     showTts = mediaKind == ChapterMediaKind.NOVEL,
                     mediaKind = mediaKind,
                 ),

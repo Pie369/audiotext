@@ -608,6 +608,10 @@ class Browser private constructor(
                 CookiesUtils.put(pageUrl, header)
                 log.add("[Browser] Synced ${header.length} chars cookies → $host")
             }
+            val ua = runCatching { page?.evaluate("() => navigator.userAgent")?.toString() }.getOrNull()
+            if (!ua.isNullOrBlank()) {
+                CookiesUtils.putUserAgent(pageUrl, ua)
+            }
         } catch (_: Exception) {
             // Sync cookie best-effort — fail thì flow chính vẫn chạy, request sau tự challenge lại
         }

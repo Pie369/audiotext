@@ -87,13 +87,21 @@ internal fun BackupSyncSection(
     val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
 
     val signedIn = settings.googleAccessToken.isNotBlank() || settings.googleRefreshToken.isNotBlank()
+    val savedClientIdForPlatform =
+        settings.googleClientId.takeIf { saved ->
+            saved.isNotBlank() &&
+                !(IS_IOS && saved == AppInfo.GOOGLE_CLIENT_ID_DESKTOP) &&
+                !(!IS_IOS && saved == AppInfo.GOOGLE_CLIENT_ID_IOS)
+        }.orEmpty()
     val effectiveClientId =
-        settings.googleClientId.ifBlank {
+        savedClientIdForPlatform.ifBlank {
             if (IS_IOS) AppInfo.GOOGLE_CLIENT_ID_IOS else AppInfo.GOOGLE_CLIENT_ID_DESKTOP
         }
     val effectiveClientSecret =
-        settings.googleClientSecret.ifBlank {
-            if (IS_IOS) "" else AppInfo.GOOGLE_CLIENT_SECRET_DESKTOP
+        if (IS_IOS) {
+            ""
+        } else {
+            settings.googleClientSecret.ifBlank { AppInfo.GOOGLE_CLIENT_SECRET_DESKTOP }
         }
     var busy by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
@@ -237,6 +245,8 @@ internal fun BackupSyncSection(
                         onClick = {
                             save(
                                 settings.copy(
+                                    googleClientId = "",
+                                    googleClientSecret = "",
                                     googleAccessToken = "",
                                     googleRefreshToken = "",
                                     googleTokenExpiry = 0L,
@@ -304,6 +314,7 @@ internal fun BackupSyncSection(
                             save(SettingsRepository.load())
                             statusText = "Đã sao lưu lên Google Drive (${stats.books} truyện, ${stats.plugins} tiện ích)"
                         } catch (e: Exception) {
+                            save(SettingsRepository.load())
                             isError = true
                             statusText = "Sao lưu lỗi: ${e.message ?: e::class.simpleName}"
                         } finally {

@@ -482,8 +482,10 @@ private fun ExtensionTypeFilterBar(
             "video" to "Video",
             "news" to "Tin tức",
             "forum" to "Diễn đàn",
-            "tool" to "Công cụ",
+            "tts" to "Giọng đọc",
+            "translate" to "Dịch AI",
             "ai" to "AI",
+            "tool" to "Công cụ",
         )
     Row(
         Modifier
@@ -515,6 +517,8 @@ private fun matchesExtensionTypeTag(
         "video" -> t == "video"
         "news" -> t == "news"
         "forum" -> t == "forum"
+        "tts" -> t == "tts"
+        "translate" -> t == "translate"
         "tool" -> t == "tool" || t == "translate" || t == "tts"
         "ai" -> t == "ai"
         else -> true
@@ -534,6 +538,8 @@ private fun matchesInstalledGroupTag(
         "video" -> g == "video"
         "news" -> g == "news"
         "forum" -> g == "forum"
+        "tts" -> g == "tts"
+        "translate" -> g == "translate"
         "tool" -> g == "tool" || g == "translate" || g == "tts"
         "ai" -> g == "ai"
         else -> true

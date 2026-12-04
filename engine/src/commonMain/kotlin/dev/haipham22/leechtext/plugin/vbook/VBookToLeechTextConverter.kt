@@ -70,6 +70,11 @@ class VBookToLeechTextConverter {
         vbookPlugin.config.forEach { (key, spec) ->
             configMap[key] = spec.default ?: ""
         }
+        // Built-in BASE_URL override (đổi tên miền cho mọi vBook extension khi web đổi domain)
+        val isUtility = (vbookPlugin.type?.lowercase().orEmpty() in setOf("tts", "tool", "translate", "ai"))
+        if (!isUtility && !configMap.containsKey("BASE_URL") && !configMap.containsKey("BASE_HOST")) {
+            configMap["BASE_URL"] = ""
+        }
         // Built-in connection settings — mọi plugin đều có
         configMap.putIfAbsentCompat("thread_num", "3")
         configMap.putIfAbsentCompat("delay", "0")
@@ -89,6 +94,16 @@ class VBookToLeechTextConverter {
                         format = spec.format,
                     )
                 }.toMutableMap()
+        if (!isUtility && !specMap.containsKey("BASE_URL") && !specMap.containsKey("BASE_HOST")) {
+            specMap["BASE_URL"] =
+                dev.haipham22.leechtext.entities.PluginConfigSpec(
+                    title = "Tên miền (BASE_URL)",
+                    subtitle = "Ghi đè tên miền khi web đổi domain (để trống = dùng mặc định ${vbookPlugin.source.orEmpty()})",
+                    default = "",
+                    mode = "input",
+                    format = "text",
+                )
+        }
         specMap.putIfAbsentCompat(
             "thread_num",
             dev.haipham22.leechtext.entities.PluginConfigSpec(
@@ -180,7 +195,9 @@ class VBookToLeechTextConverter {
             "audio" -> "audio"
             "news" -> "news"
             "forum" -> "forum"
-            "translate", "tts", "tool" -> "tool"
+            "tts" -> "tts"
+            "translate" -> "translate"
+            "tool" -> "tool"
             "ai" -> "ai"
             else -> "dich"
         }

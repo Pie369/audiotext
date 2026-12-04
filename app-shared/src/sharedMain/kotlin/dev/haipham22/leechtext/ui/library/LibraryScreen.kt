@@ -84,7 +84,14 @@ fun LibraryScreen(
 ) {
     // Refresh mỗi lần vào lại tab (LaunchedEffect Unit chạy lại khi tab được compose
     // lại) — sách thêm từ tab Nguồn hiện ngay, không cần bấm ↻ (dogfood 260906)
-    androidx.compose.runtime.LaunchedEffect(Unit) { state.refresh() }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        state.refresh()
+        state.syncCloudProgress()
+        while (true) {
+            kotlinx.coroutines.delay(45_000L)
+            state.syncCloudProgress()
+        }
+    }
     var search by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) } // ẩn mặc định — click icon search mới hiện
     var showAddUrl by remember { mutableStateOf(false) }

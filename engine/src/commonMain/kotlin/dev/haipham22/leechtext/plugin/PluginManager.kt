@@ -56,6 +56,7 @@ class PluginManager(
             scope.launch {
                 loadFromDisk()
                 dedupeByName()
+                BuiltInAiExtensions.ensureSeeded(this@PluginManager, log)
                 initialized = true
                 initializedSignal.complete(Unit)
                 onLoaded()
@@ -199,7 +200,13 @@ class PluginManager(
         // Check duplicate + update nếu tồn tại
         monitorLock(lock) {
             for (existing in pluginList) {
-                if (existing.regex == plugin.regex) {
+                val samePlugin =
+                    if (plugin.regex == "^$") {
+                        !existing.uuid.isNullOrBlank() && existing.uuid == plugin.uuid
+                    } else {
+                        existing.regex == plugin.regex
+                    }
+                if (samePlugin) {
                     val oldUuid = existing.uuid
                     // Update existing plugin
                     existing.apply(plugin)
@@ -241,8 +248,10 @@ class PluginManager(
         val list = monitorLock(lock) { pluginList.toList() }
         val byRegex =
             list
-                .filter { url.matches(Regex("(https?://)?${it.regex ?: return@filter false}")) }
-                .maxByOrNull { it.priority }
+                .filter { p ->
+                    val rx = p.regex ?: return@filter false
+                    runCatching { url.matches(Regex("(https?://)?$rx")) }.getOrDefault(false)
+                }.maxByOrNull { it.priority }
         if (byRegex != null) {
             log.debug("[plugin.get] $url → ${byRegex.name}")
             return byRegex
@@ -251,7 +260,7 @@ class PluginManager(
         return list
             .filter { p ->
                 val hosts =
-                    listOfNotNull(p.source, p.config?.get("BASE_HOST"))
+                    listOfNotNull(p.source, p.config?.get("BASE_URL"), p.config?.get("BASE_HOST"))
                         .mapNotNull { dev.haipham22.leechtext.util.parseHost(it)?.removePrefix("www.")?.lowercase() }
                 targetHost in hosts
             }.maxByOrNull { it.priority }

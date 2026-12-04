@@ -600,11 +600,28 @@ fun TrashRulesDialog(
     var editIndex by remember { mutableStateOf<Int?>(null) }
     var editSrc by remember { mutableStateOf("") }
     var editTo by remember { mutableStateOf("") }
+    var editErr by remember { mutableStateOf<String?>(null) }
 
     fun persist(next: List<dev.haipham22.leechtext.models.Trash>) {
         rules = next
         state.updateTrashRules(next)
         onRulesChange(next)
+    }
+
+    fun trySaveRule(index: Int?, existing: dev.haipham22.leechtext.models.Trash?) {
+        val normalized = dev.haipham22.leechtext.ui.reader.normalizeTrashRegexPattern(editSrc.trim())
+        val err = dev.haipham22.leechtext.ui.reader.validateTrashRegexPattern(normalized)
+        if (err != null) {
+            editErr = "Regex không hợp lệ: $err"
+            return
+        }
+        editErr = null
+        if (index != null && existing != null) {
+            persist(rules.toMutableList().also { it[index] = existing.copy(src = normalized, to = editTo.trim()) })
+        } else if (normalized.isNotBlank()) {
+            persist(rules + dev.haipham22.leechtext.models.Trash(src = normalized, to = editTo.trim()))
+        }
+        editIndex = null
     }
 
     AlertDialog(
@@ -628,6 +645,13 @@ fun TrashRulesDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                editErr?.let { err ->
+                    Text(
+                        err,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 LazyColumn(
                     modifier = Modifier.weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -641,22 +665,22 @@ fun TrashRulesDialog(
                             RuleEditUi(
                                 src = editSrc,
                                 to = editTo,
-                                onSrc = { editSrc = it },
+                                onSrc = {
+                                    editSrc = it
+                                    editErr = null
+                                },
                                 onTo = { editTo = it },
-                                onSave = {
-                                    persist(
-                                        rules.toMutableList().also {
-                                            it[i] = rule.copy(src = editSrc.trim(), to = editTo.trim())
-                                        },
-                                    )
+                                onSave = { trySaveRule(i, rule) },
+                                onCancel = {
+                                    editErr = null
                                     editIndex = null
                                 },
-                                onCancel = { editIndex = null },
                             ),
                             onToggle = { checked ->
                                 persist(rules.toMutableList().also { it[i] = rule.copy(replace = checked) })
                             },
                             onEditStart = {
+                                editErr = null
                                 editIndex = i
                                 editSrc = rule.src.orEmpty()
                                 editTo = rule.to.orEmpty()
@@ -671,21 +695,16 @@ fun TrashRulesDialog(
                             RuleEditUi(
                                 src = editSrc,
                                 to = editTo,
-                                onSrc = { editSrc = it },
+                                onSrc = {
+                                    editSrc = it
+                                    editErr = null
+                                },
                                 onTo = { editTo = it },
-                                onSave = {
-                                    if (editSrc.isNotBlank()) {
-                                        persist(
-                                            rules +
-                                                dev.haipham22.leechtext.models.Trash(
-                                                    src = editSrc.trim(),
-                                                    to = editTo.trim(),
-                                                ),
-                                        )
-                                    }
+                                onSave = { trySaveRule(null, null) },
+                                onCancel = {
+                                    editErr = null
                                     editIndex = null
                                 },
-                                onCancel = { editIndex = null },
                             ),
                             onStartAdd = {
                                 editIndex = rules.size

@@ -126,7 +126,8 @@ object BackupService {
         ZipSecurityValidator.validateZipFile(srcZip, log)
 
         val dataDir = EnginePaths.dataDir
-        val workDir = SettingsRepository.load().workPath.takeIf { it.isNotBlank() }?.toPath() ?: dataDir
+        val prevSettings = SettingsRepository.load()
+        val workDir = prevSettings.workPath.takeIf { it.isNotBlank() }?.toPath() ?: dataDir
         val entries = ZipIo.entries(srcZip, log)
         require(entries.isNotEmpty()) { "File sao lưu trống hoặc không hợp lệ" }
 
@@ -169,6 +170,21 @@ object BackupService {
                 props.savePath = bookDir.toString()
                 saveHistory(props, log)
             }
+        }
+
+        // Giữ nguyên phiên OAuth Google cục bộ của thiết bị hiện tại (không để bản sao lưu PC đè token/Client ID sang iOS gây lỗi 401!)
+        runCatching {
+            val imported = SettingsRepository.load()
+            SettingsRepository.save(
+                imported.copy(
+                    googleClientId = prevSettings.googleClientId,
+                    googleClientSecret = prevSettings.googleClientSecret,
+                    googleAccessToken = prevSettings.googleAccessToken,
+                    googleRefreshToken = prevSettings.googleRefreshToken,
+                    googleTokenExpiry = prevSettings.googleTokenExpiry,
+                    googleUserEmail = prevSettings.googleUserEmail,
+                ),
+            )
         }
 
         log.add("[Backup] Imported ${bookDirs.size} books, $plugins plugins, $files files <- $srcZip")

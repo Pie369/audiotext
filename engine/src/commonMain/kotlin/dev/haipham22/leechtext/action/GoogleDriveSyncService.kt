@@ -6,7 +6,10 @@ import dev.haipham22.leechtext.plugin.js.api.httpExecute
 import dev.haipham22.leechtext.util.EnginePaths
 import dev.haipham22.leechtext.util.SettingsRepository
 import dev.haipham22.leechtext.util.nowMillis
+import dev.haipham22.leechtext.util.readTextOrNull
 import dev.haipham22.leechtext.util.sha256Hex
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +20,25 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okio.FileSystem
+import okio.Path.Companion.toPath
 import kotlin.random.Random
+
+/** Tiến độ đọc của 1 truyện lưu trên Google Drive để đồng bộ thời gian thực giữa PC <-> iOS. */
+@Serializable
+data class CloudBookProgress(
+    val bookUrl: String = "",
+    val bookName: String = "",
+    val chapterIndex: Int = 0,
+    val chapterName: String = "",
+    val updatedAt: Long = 0L,
+)
+
+/** Tập tin tiến độ nhẹ `audiotext-progress.json` trên Google Drive (~1-5 KB). */
+@Serializable
+data class CloudProgressState(
+    val updatedAt: Long = 0L,
+    val books: Map<String, CloudBookProgress> = emptyMap(),
+)
 
 /** Một bản sao lưu trên Google Drive. */
 data class DriveBackupEntry(
@@ -48,7 +69,15 @@ object GoogleDriveSyncService {
     private const val USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
     private const val DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
     private const val DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
+    private const val DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3/files"
     private const val BACKUP_FOLDER_NAME = "Audiotext Backups"
+    private const val PROGRESS_FILE_NAME = "audiotext-progress.json"
+
+    /** Kiểm tra người dùng đã bật "Đồng bộ giữa các thiết bị" và đang đăng nhập Google chưa. */
+    fun isAutoSyncReady(): Boolean {
+        val s = SettingsRepository.load()
+        return s.syncAutoEnabled && (s.googleAccessToken.isNotBlank() || s.googleRefreshToken.isNotBlank())
+    }
 
     /** Sinh code_verifier ngẫu nhiên chuẩn RFC 7636 (64 ký tự an toàn URL). */
     fun generateCodeVerifier(): String {
@@ -193,6 +222,19 @@ object GoogleDriveSyncService {
             )
         val text = res.body.decodeToString()
         if (res.code !in 200..299) {
+            if (res.code == 400 || res.code == 401) {
+                // Xóa token/client_id đã hết hạn hoặc bị ghi đè nhầm giữa PC <-> iOS để user chạm 1 nút đăng nhập lại
+                SettingsRepository.save(
+                    s.copy(
+                        googleClientId = "",
+                        googleClientSecret = "",
+                        googleAccessToken = "",
+                        googleRefreshToken = "",
+                        googleTokenExpiry = 0L,
+                    ),
+                )
+                error("Phiên Google trên thiết bị này đã hết hạn hoặc lệch cấu hình (${res.code}). Vui lòng bấm 'Tiếp tục với Google' để đăng nhập lại.")
+            }
             error("Làm mới phiên Google thất bại (${res.code}): ${extractError(text)}")
         }
         val obj = json.parseToJsonElement(text).jsonObject
@@ -311,11 +353,11 @@ object GoogleDriveSyncService {
         }
     }
 
-    /** Liệt kê danh sách bản sao lưu hiện có trên Google Drive (mới nhất đứng đầu). */
+    /** Liệt kê danh sách bản sao lưu (.zip) hiện có trên Google Drive (mới nhất đứng đầu). */
     fun listBackups(log: EngineLogger): List<DriveBackupEntry> {
         val token = ensureValidAccessToken(log)
         val folderId = findOrCreateBackupFolder(token, log)
-        val q = "'$folderId' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder'"
+        val q = "'$folderId' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder' and name contains 'audiotext-backup-'"
         val res =
             httpExecute(
                 HttpSpec(
@@ -391,7 +433,7 @@ object GoogleDriveSyncService {
         log: EngineLogger,
     ) {
         runCatching {
-            val q = "'$folderId' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder'"
+            val q = "'$folderId' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder' and name contains 'audiotext-backup-'"
             val res =
                 httpExecute(
                     HttpSpec(
@@ -416,6 +458,186 @@ object GoogleDriveSyncService {
                 )
             }
         }
+    }
+
+    /**
+     * Đẩy tiến độ đọc của 1 truyện lên `audiotext-progress.json` trên Google Drive theo thời gian thực.
+     * Merge theo Last-Write-Wins (`updatedAt`) để không ghi đè tiến độ của các truyện khác.
+     */
+    fun pushReadingProgress(
+        bookUrl: String,
+        bookName: String,
+        chapterIndex: Int,
+        chapterName: String,
+        log: EngineLogger,
+    ): Boolean {
+        if (!isAutoSyncReady() || bookUrl.isBlank() || chapterIndex < 0) return false
+        return runCatching {
+            val token = ensureValidAccessToken(log)
+            val folderId = findOrCreateBackupFolder(token, log)
+            val (existingId, existingState) = fetchCloudProgress(token, folderId, log)
+            val normUrl = normalizeSyncUrl(bookUrl)
+            val now = nowMillis()
+            val mergedBooks = LinkedHashMap(existingState.books)
+            val prev = mergedBooks[normUrl]
+            if (prev != null && prev.chapterIndex == chapterIndex && (now - prev.updatedAt) < 10_000L) {
+                return@runCatching true
+            }
+            mergedBooks[normUrl] =
+                CloudBookProgress(
+                    bookUrl = bookUrl.trim(),
+                    bookName = bookName.trim(),
+                    chapterIndex = chapterIndex,
+                    chapterName = chapterName.trim(),
+                    updatedAt = now,
+                )
+            val payload = json.encodeToString(CloudProgressState(updatedAt = now, books = mergedBooks)).encodeToByteArray()
+            uploadCloudProgress(token, folderId, existingId, payload, log)
+            log.add("[GDrive Sync] Pushed progress: $bookName -> ch.${chapterIndex + 1}")
+            true
+        }.onFailure { e ->
+            log.add("[GDrive Sync] Push progress skipped: ${e.message}")
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Kéo tiến độ đọc mới nhất từ Google Drive và cập nhật `lastread.txt` cục bộ cho những truyện
+     * có tiến độ mới hơn từ thiết bị khác (PC <-> iOS). Trả về số truyện đã được đồng bộ mới.
+     */
+    fun pullAndApplyReadingProgress(log: EngineLogger): Int {
+        if (!isAutoSyncReady()) return 0
+        return runCatching {
+            val token = ensureValidAccessToken(log)
+            val folderId = findOrCreateBackupFolder(token, log)
+            val (_, remote) = fetchCloudProgress(token, folderId, log)
+            if (remote.books.isEmpty()) return@runCatching 0
+
+            val workDir = SettingsRepository.load().workPath.takeIf { it.isNotBlank() }?.toPath() ?: EnginePaths.dataDir
+            val outputDir = workDir / "output"
+            if (!fs.exists(outputDir)) return@runCatching 0
+
+            var updated = 0
+            for (bookDir in fs.list(outputDir)) {
+                if (fs.metadataOrNull(bookDir)?.isDirectory != true) continue
+                val props = loadHistory((bookDir / "properties.json").toString(), log) ?: continue
+                val normUrl = normalizeSyncUrl(props.url ?: continue)
+                val cloud = remote.books[normUrl] ?: continue
+                val lastReadFile = bookDir / "lastread.txt"
+                val localIdx = lastReadFile.readTextOrNull()?.trim()?.toIntOrNull()
+                val localMtime = fs.metadataOrNull(lastReadFile)?.lastModifiedAtMillis ?: 0L
+                val isRemoteNewer = localIdx == null || (cloud.chapterIndex != localIdx && cloud.updatedAt > localMtime + 1500L)
+                if (isRemoteNewer) {
+                    val maxIdx = ((props.chapList?.size ?: 0) - 1).coerceAtLeast(cloud.chapterIndex)
+                    val safeIdx = cloud.chapterIndex.coerceIn(0, maxIdx)
+                    fs.write(lastReadFile) { writeUtf8(safeIdx.toString()) }
+                    updated++
+                    log.add("[GDrive Sync] Pulled progress: ${props.name} -> ch.${safeIdx + 1}")
+                }
+            }
+            updated
+        }.onFailure { e ->
+            log.add("[GDrive Sync] Pull progress skipped: ${e.message}")
+        }.getOrDefault(0)
+    }
+
+    private fun normalizeSyncUrl(url: String): String = url.trim().removeSuffix("/").lowercase()
+
+    private fun fetchCloudProgress(
+        token: String,
+        folderId: String,
+        log: EngineLogger,
+    ): Pair<String?, CloudProgressState> {
+        val q = "'$folderId' in parents and trashed=false and name='$PROGRESS_FILE_NAME'"
+        val res =
+            httpExecute(
+                HttpSpec(
+                    method = "GET",
+                    url = "$DRIVE_FILES_URL?q=${urlEncode(q)}&fields=files(id)&pageSize=1",
+                    headers = mapOf("Authorization" to "Bearer $token"),
+                ),
+                log,
+            )
+        if (res.code !in 200..299) return null to CloudProgressState()
+        val fileId =
+            runCatching {
+                json.parseToJsonElement(res.body.decodeToString()).jsonObject["files"]
+                    ?.jsonArray
+                    ?.firstOrNull()
+                    ?.jsonObject
+                    ?.get("id")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+            }.getOrNull() ?: return null to CloudProgressState()
+
+        val dlRes =
+            httpExecute(
+                HttpSpec(
+                    method = "GET",
+                    url = "$DRIVE_FILES_URL/$fileId?alt=media",
+                    headers = mapOf("Authorization" to "Bearer $token"),
+                ),
+                log,
+            )
+        if (dlRes.code !in 200..299 || dlRes.body.isEmpty()) return fileId to CloudProgressState()
+        val state =
+            runCatching {
+                json.decodeFromString<CloudProgressState>(dlRes.body.decodeToString())
+            }.getOrDefault(CloudProgressState())
+        return fileId to state
+    }
+
+    private fun uploadCloudProgress(
+        token: String,
+        folderId: String,
+        existingId: String?,
+        payload: ByteArray,
+        log: EngineLogger,
+    ) {
+        if (!existingId.isNullOrBlank()) {
+            val patchRes =
+                httpExecute(
+                    HttpSpec(
+                        method = "PATCH",
+                        url = "$DRIVE_UPLOAD_BASE/$existingId?uploadType=media",
+                        headers = mapOf("Authorization" to "Bearer $token"),
+                        body = payload,
+                        bodyContentType = "application/json; charset=UTF-8",
+                    ),
+                    log,
+                )
+            if (patchRes.code in 200..299) return
+        }
+        val boundary = "audiotext_prog_${nowMillis()}"
+        val metaJson =
+            JsonObject(
+                mapOf(
+                    "name" to JsonPrimitive(PROGRESS_FILE_NAME),
+                    "parents" to JsonArray(listOf(JsonPrimitive(folderId))),
+                ),
+            ).toString()
+        val headerPart =
+            (
+                "--$boundary\r\n" +
+                    "Content-Type: application/json; charset=UTF-8\r\n\r\n" +
+                    "$metaJson\r\n" +
+                    "--$boundary\r\n" +
+                    "Content-Type: application/json; charset=UTF-8\r\n\r\n"
+                ).encodeToByteArray()
+        val footerPart = "\r\n--$boundary--".encodeToByteArray()
+        val body = ByteArray(headerPart.size + payload.size + footerPart.size)
+        headerPart.copyInto(body, 0)
+        payload.copyInto(body, headerPart.size)
+        footerPart.copyInto(body, headerPart.size + payload.size)
+        httpExecute(
+            HttpSpec(
+                method = "POST",
+                url = DRIVE_UPLOAD_URL,
+                headers = mapOf("Authorization" to "Bearer $token"),
+                body = body,
+                bodyContentType = "multipart/related; boundary=$boundary",
+            ),
+            log,
+        )
     }
 
     private fun extractError(body: String): String = runCatching {

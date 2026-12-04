@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
@@ -54,7 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.haipham22.leechtext.ui.reader.nextReaderFont
+import dev.haipham22.leechtext.ui.reader.ReaderFontKeys
+import dev.haipham22.leechtext.ui.reader.UserFonts
+import dev.haipham22.leechtext.ui.reader.openFontsFolder
+import dev.haipham22.leechtext.ui.reader.readerFontFamily
 import dev.haipham22.leechtext.ui.reader.readerFontLabel
 import dev.haipham22.leechtext.ui.theme.AppThemePref
 import dev.haipham22.leechtext.ui.theme.MonoFont
@@ -309,12 +315,24 @@ internal fun PersonalizationSection(
         color = cardColor,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        PersonalizationSwitchRow(
-            title = "Chế độ màu AMOLED",
-            subtitle = "Nền ứng dụng chuyển sang đen tuyệt đối khi bật chế độ ban đêm",
-            checked = AppThemePref.amoledDark,
-            onCheckedChange = { AppThemePref.updateAmoledDark(it) },
-        )
+        Column(Modifier.fillMaxWidth()) {
+            PersonalizationSwitchRow(
+                title = "Chế độ màu AMOLED",
+                subtitle = "Nền ứng dụng chuyển sang đen tuyệt đối khi bật chế độ ban đêm",
+                checked = AppThemePref.amoledDark,
+                onCheckedChange = { AppThemePref.updateAmoledDark(it) },
+            )
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            PersonalizationSwitchRow(
+                title = "Giữ sáng màn hình khi vừa đọc vừa nghe",
+                subtitle = "Không tự tắt màn hình khi mở trang đọc truyện kèm highlight audio; chỉ nghe không đọc vẫn tắt theo hệ thống",
+                checked = AppThemePref.keepScreenOnReadingAudio,
+                onCheckedChange = { AppThemePref.updateKeepScreenOnReadingAudio(it) },
+            )
+        }
     }
 
     // ── 4. Lái xe ──
@@ -500,10 +518,15 @@ internal fun PersonalizationSection(
         )
     }
 
-    // ── Dialog Phông chữ & cỡ chữ giao diện (toàn app) ──
+    // ── Dialog Phông chữ & cỡ chữ giao diện (toàn app — gồm cả font người dùng đã thêm) ──
     if (showUiFontDialog) {
         var selectedUiFont by remember { mutableStateOf(AppThemePref.uiFont) }
         var selectedScale by remember { mutableFloatStateOf(AppThemePref.uiFontScale) }
+        var fontRefreshTick by remember { mutableIntStateOf(0) }
+        val allUiFonts =
+            remember(fontRefreshTick) {
+                UiFontOptions + UserFonts.list().map { "file:$it" to it.substringBeforeLast('.') }
+            }
         val previewFamily = uiFontFamily(selectedUiFont)
         AlertDialog(
             onDismissRequest = { showUiFontDialog = false },
@@ -556,9 +579,25 @@ internal fun PersonalizationSection(
                         steps = 9,
                     )
 
-                    Text("Chọn phông chữ", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        UiFontOptions.forEach { (key, label) ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Chọn phông chữ", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = {
+                            openFontsFolder()
+                            fontRefreshTick++
+                        }) { Text("+ Thêm font") }
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        allUiFonts.forEach { (key, label) ->
                             val sel = selectedUiFont == key
                             Row(
                                 Modifier
@@ -601,24 +640,29 @@ internal fun PersonalizationSection(
         )
     }
 
-    // ── Dialog Phông chữ & cỡ chữ đọc truyện ──
+    // ── Dialog Phông chữ & cỡ chữ đọc truyện (gồm đầy đủ font gốc + font người dùng thêm) ──
     if (showFontDialog) {
         var fontSize by remember(settings.readerFontSize) { mutableIntStateOf(settings.readerFontSize.coerceIn(12, 28)) }
         var fontKey by remember(settings.readerFont) { mutableStateOf(settings.readerFont) }
+        var fontRefreshTick by remember { mutableIntStateOf(0) }
+        val allReaderFonts = remember(fontRefreshTick) { ReaderFontKeys + UserFonts.list().map { "file:$it" } }
+        val previewReaderFamily = readerFontFamily(fontKey)
         AlertDialog(
             onDismissRequest = { showFontDialog = false },
             title = { Text("Phông chữ & cỡ chữ đọc truyện") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Phông chữ đọc", style = MaterialTheme.typography.bodyMedium)
-                        OutlinedButton(onClick = { fontKey = nextReaderFont(fontKey) }) {
-                            Text(readerFontLabel(fontKey))
-                        }
+                        Text(
+                            "Trần Trường Sinh khẽ mở mắt, ngoài cửa sổ gió nhẹ thổi qua tán cây xanh mát.",
+                            fontFamily = previewReaderFamily,
+                            fontSize = fontSize.coerceIn(14, 22).sp,
+                            modifier = Modifier.padding(12.dp),
+                        )
                     }
                     Row(
                         Modifier.fillMaxWidth(),
@@ -632,6 +676,45 @@ internal fun PersonalizationSection(
                         onValueChange = { fontSize = it.roundToInt().coerceIn(12, 28) },
                         valueRange = 12f..28f,
                     )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Chọn phông chữ đọc", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = {
+                            openFontsFolder()
+                            fontRefreshTick++
+                        }) { Text("+ Thêm font") }
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        allReaderFonts.forEach { key ->
+                            val sel = fontKey == key
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) primary.copy(alpha = 0.14f) else Color.Transparent)
+                                    .clickable { fontKey = key }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    readerFontLabel(key),
+                                    fontFamily = readerFontFamily(key),
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                                if (sel) Icon(Icons.Filled.Check, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {

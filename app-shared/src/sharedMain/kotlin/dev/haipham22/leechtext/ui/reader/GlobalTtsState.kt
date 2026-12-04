@@ -47,6 +47,8 @@ class GlobalTtsState(
     private var timerJob: Job? = null
     private var syncLibraryRef: LibraryState? = null
     private var playSerial = 0
+    private var lastRawChapterText: String = ""
+    private var consecutiveErrors = 0
 
     var active by mutableStateOf(false)
     var expanded by mutableStateOf(false)
@@ -106,6 +108,7 @@ class GlobalTtsState(
         book = targetBook
         chapterIndex = targetChapterIndex
         trashRules = rules
+        lastRawChapterText = chapterText
         paragraphs = toParagraphs(chapterText, rules)
         rebuildSegments(resetIndex = true)
         highlight = null
@@ -121,7 +124,7 @@ class GlobalTtsState(
         updateNowPlayingInfo()
     }
 
-    /** Đồng bộ khi Reader tải xong nội dung chương hiện tại. */
+    /** Đồng bộ khi Reader tải xong nội dung chương hiện tại hoặc thay đổi quy tắc Lọc rác. */
     fun syncChapterTextIfMatching(
         targetBook: Properties,
         targetChapterIndex: Int,
@@ -129,11 +132,16 @@ class GlobalTtsState(
         rules: List<Trash>,
     ) {
         if (!active) return
-        if (book?.url == targetBook.url && chapterIndex == targetChapterIndex && paragraphs.isEmpty() && chapterText.isNotBlank()) {
-            trashRules = rules
-            paragraphs = toParagraphs(chapterText, rules)
-            rebuildSegments(resetIndex = true)
-            if (playing) speakCurrentSegment()
+        if (book?.url == targetBook.url && chapterIndex == targetChapterIndex && chapterText.isNotBlank()) {
+            val rulesChanged = trashRules != rules
+            val textLoaded = paragraphs.isEmpty() || lastRawChapterText != chapterText
+            if (textLoaded || rulesChanged) {
+                lastRawChapterText = chapterText
+                trashRules = rules
+                paragraphs = toParagraphs(chapterText, rules)
+                rebuildSegments(resetIndex = paragraphs.isEmpty() || textLoaded)
+                if (playing) speakCurrentSegment()
+            }
         }
     }
 
@@ -247,6 +255,17 @@ class GlobalTtsState(
         updateNowPlayingInfo()
     }
 
+    /** Cập nhật ngay quy tắc Lọc rác trên chương TTS đang phát mà không bị kẹt cache cũ. */
+    fun updateTrashRules(rules: List<Trash>) {
+        trashRules = rules
+        if (!active || lastRawChapterText.isBlank()) return
+        paragraphs = toParagraphs(lastRawChapterText, rules)
+        rebuildSegments(resetIndex = false)
+        if (playing) {
+            speakCurrentSegment()
+        }
+    }
+
     /** Phát đoạn hiện tại — tự động gọi tiếp đoạn sau / chương sau độc lập với UI Compose (chạy nền 100% trên iOS!). */
     private fun speakCurrentSegment() {
         val serial = ++playSerial
@@ -255,7 +274,22 @@ class GlobalTtsState(
             highlight = null
             return
         }
-        val idx = segIndex.coerceIn(0, segments.lastIndex)
+        val isChill = selectedVoiceId.startsWith("chillaudio:")
+        var idx = segIndex.coerceIn(0, segments.lastIndex)
+        var spokenText: String? = null
+        while (idx < segments.size) {
+            val candidate = sanitizeTextForTts(segments[idx].text, isChillAudio = isChill)
+            if (candidate != null) {
+                spokenText = candidate
+                break
+            }
+            // Tự động bỏ qua (skip) đoạn không có chữ/số (vd "!?", "......", "***", "---")
+            idx++
+        }
+        if (spokenText == null || idx >= segments.size) {
+            advanceToNextChapterOrStop()
+            return
+        }
         segIndex = idx
         val seg = segments[idx]
         errorMsg = null
@@ -263,51 +297,73 @@ class GlobalTtsState(
         updateNowPlayingInfo()
         startTimerLoopIfNeeded()
 
-        // Pre-fetch song song 3 phân đoạn kế tiếp → bộ đệm 5–8 giây trước khi phát
-        for (ahead in 1..3) {
-            val nextIdx = idx + ahead
-            if (nextIdx < segments.size) {
-                PlatformTts.prefetch(segments[nextIdx].text, rate, selectedVoiceId)
+        // Pre-fetch song song 3 phân đoạn kế tiếp (đã làm sạch) → bộ đệm 5–8 giây trước khi phát
+        var prefetched = 0
+        var scan = idx + 1
+        while (scan < segments.size && prefetched < 3) {
+            val cleanNext = sanitizeTextForTts(segments[scan].text, isChillAudio = isChill)
+            if (cleanNext != null) {
+                PlatformTts.prefetch(cleanNext, rate, selectedVoiceId)
+                prefetched++
             }
+            scan++
         }
 
         PlatformTts.speak(
-            text = seg.text,
+            text = spokenText,
             rate = rate,
             voiceId = selectedVoiceId,
             pitch = pitch,
             onDone = {
                 scope.launch {
                     if (!active || !playing || playSerial != serial) return@launch
-                    if (idx + 1 < segments.size) {
-                        segIndex = idx + 1
-                        speakCurrentSegment()
-                    } else {
-                        // Hết chương hiện tại — kiểm tra hẹn giờ theo chương
-                        if (timerChaptersLeft > 0) {
-                            timerChaptersLeft--
-                            if (timerChaptersLeft == 0) {
-                                setPlayingState(false)
-                                return@launch
-                            }
-                        }
-                        val totalChaps = book?.chapList?.size ?: 0
-                        if (chapterIndex + 1 < totalChaps) {
-                            selectChapter(chapterIndex + 1, syncLibraryRef)
-                        } else {
-                            setPlayingState(false)
-                        }
-                    }
+                    consecutiveErrors = 0
+                    advanceAfterSegment(idx)
                 }
             },
             onError = { err ->
                 scope.launch {
                     if (playSerial != serial) return@launch
-                    errorMsg = err
-                    setPlayingState(false)
+                    consecutiveErrors++
+                    val looksLikeRejectedSegment =
+                        err.contains("từ chối", ignoreCase = true) ||
+                            err.contains("400") ||
+                            err.contains("empty", ignoreCase = true)
+                    if (looksLikeRejectedSegment && consecutiveErrors <= 3 && idx + 1 < segments.size) {
+                        log.add("[TTS] Bỏ qua đoạn bị từ chối #$idx: $err")
+                        advanceAfterSegment(idx)
+                    } else {
+                        errorMsg = err
+                        setPlayingState(false)
+                    }
                 }
             },
         )
+    }
+
+    private fun advanceAfterSegment(idx: Int) {
+        if (idx + 1 < segments.size) {
+            segIndex = idx + 1
+            speakCurrentSegment()
+        } else {
+            advanceToNextChapterOrStop()
+        }
+    }
+
+    private fun advanceToNextChapterOrStop() {
+        if (timerChaptersLeft > 0) {
+            timerChaptersLeft--
+            if (timerChaptersLeft == 0) {
+                setPlayingState(false)
+                return
+            }
+        }
+        val totalChaps = book?.chapList?.size ?: 0
+        if (chapterIndex + 1 < totalChaps) {
+            selectChapter(chapterIndex + 1, syncLibraryRef)
+        } else {
+            setPlayingState(false)
+        }
     }
 
     private fun updateNowPlayingInfo() {
@@ -396,10 +452,21 @@ class GlobalTtsState(
                                     fs.write(savePath.toPath() / "lastread.txt") { writeUtf8(targetIdx.toString()) }
                                 }
                             }
+                            targetBook.url?.takeIf { it.isNotBlank() }?.let { bUrl ->
+                                dev.haipham22.leechtext.action.GoogleDriveSyncService.pushReadingProgress(
+                                    bookUrl = bUrl,
+                                    bookName = targetBook.name.orEmpty(),
+                                    chapterIndex = targetIdx,
+                                    chapterName = chapter.chapName.orEmpty(),
+                                    log = log,
+                                )
+                            }
                             text
                         }
                     if (book?.url == targetBook.url && chapterIndex == targetIdx) {
-                        val rules = trashRules.ifEmpty { SettingsRepository.load().trash }
+                        val rules = SettingsRepository.load().trash
+                        lastRawChapterText = raw
+                        trashRules = rules
                         paragraphs = toParagraphs(raw, rules)
                         rebuildSegments(resetIndex = true)
                         if (playing && active) {

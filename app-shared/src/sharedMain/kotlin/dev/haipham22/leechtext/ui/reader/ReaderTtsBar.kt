@@ -107,6 +107,50 @@ internal data class TtsSegment(
     val text: String,
 )
 
+private val INVISIBLE_TTS_CHARS = Regex("[\\u200B-\\u200D\\uFEFF\\u2060\\u00AD]")
+private val ELLIPSIS_END_REGEX = Regex("(?:\\.{3,}|…+)\\s*$")
+private val ELLIPSIS_MID_REGEX = Regex("(?:\\.{3,}|…+)")
+private val MULTI_EXCLAIM_Q_REGEX = Regex("[!?？！]{2,}")
+private val DECORATIVE_RUN_REGEX = Regex("[*=~_\\-—–]{2,}")
+private val LEADING_SPECIAL_REGEX = Regex("""^[\s"'“”‘’«»「」『』【】\[\]()（）<>《》*\-—–_~#@|•·,.;:!?？！]+""")
+private val TRAILING_QUOTE_NOISE_REGEX = Regex("""["'“”‘’«»「」『』【】\[\]()（）<>《》*\-—–_~#@|•·]+$""")
+
+/**
+ * Tiền xử lý văn bản chuyên biệt trước khi gửi sang TTS Engine (đặc biệt ChillAudio TTS)
+ * mà KHÔNG làm thay đổi văn bản hiển thị hay highlight trên UI Reader:
+ * - Bước 1: Loại ký tự ẩn Unicode; nếu KHÔNG chứa bất kỳ chữ cái hoặc chữ số nào (vd "!?", "......", "***", "---")
+ *   → trả về null để trình phát TTS tự động bỏ qua (skip) đoạn này.
+ * - Bước 2: Rút gọn dấu chấm lửng (... / …) thành dấu phẩy/chấm tự nhiên, gọn cụm "!?" lặp,
+ *   strip ngoặc kép/ký tự đặc biệt trơ trọi ở đầu/cuối câu.
+ */
+internal fun sanitizeTextForTts(
+    rawParagraph: String,
+    isChillAudio: Boolean = false,
+): String? {
+    var s =
+        rawParagraph
+            .replace('\u00A0', ' ')
+            .replace(INVISIBLE_TTS_CHARS, "")
+            .trim()
+    if (!s.any { it.isLetterOrDigit() }) return null
+
+    s = s.replace(LEADING_SPECIAL_REGEX, "")
+    s = s.replace(TRAILING_QUOTE_NOISE_REGEX, "")
+    if (isChillAudio) {
+        // Bỏ ngoặc kép/ngoặc đơn lẻ dễ gây ChillAudio 400
+        s = s.replace(Regex("""["“”‘’«»「」『』]"""), "")
+    }
+    s = s.replace(ELLIPSIS_END_REGEX, ".")
+    s = s.replace(ELLIPSIS_MID_REGEX, ", ")
+    s =
+        s.replace(MULTI_EXCLAIM_Q_REGEX) { m ->
+            if (m.value.contains('?') || m.value.contains('？')) "?" else "!"
+        }
+    s = s.replace(DECORATIVE_RUN_REGEX, " ")
+    s = s.replace(Regex("\\s+"), " ").trim()
+    return s.takeIf { it.any { ch -> ch.isLetterOrDigit() } }
+}
+
 /** Chia danh sách đoạn thành các phân đoạn <= [maxChars] ký tự, giữ chính xác offset để tô màu. */
 internal fun buildTtsSegments(
     paragraphs: List<String>,
@@ -117,7 +161,7 @@ internal fun buildTtsSegments(
     val result = mutableListOf<TtsSegment>()
     paragraphs.forEachIndexed { pIdx, rawPara ->
         val para = rawPara.trim()
-        if (para.isEmpty()) return@forEachIndexed
+        if (para.isEmpty() || sanitizeTextForTts(para) == null) return@forEachIndexed
         var start = 0
         while (start < para.length) {
             while (start < para.length && para[start].isWhitespace()) start++
@@ -145,7 +189,7 @@ internal fun buildTtsSegments(
                     start + ((punc ?: sp)?.plus(1) ?: limit)
                 }
             val segText = para.substring(start, end).trim()
-            if (segText.isNotEmpty()) {
+            if (segText.isNotEmpty() && sanitizeTextForTts(segText) != null) {
                 result.add(TtsSegment(pIdx, start, end, segText))
             }
             start = end
@@ -930,21 +974,96 @@ private fun TtsDetailSettingsDialog(
     var testing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    fun engineOf(voiceId: String): String =
+        when {
+            voiceId.startsWith("chillaudio:") -> "chillaudio"
+            voiceId.startsWith("google:") -> "google"
+            voiceId.startsWith("openai:") -> "openai"
+            else -> "system"
+        }
+
+    var selectedEngine by remember { mutableStateOf(engineOf(selectedVoiceId)) }
+    val engineOptions =
+        listOf(
+            Triple("chillaudio", "ChillAudio TTS", "Online"),
+            Triple("system", "Hệ thống", "Offline"),
+            Triple("google", "Google TTS", "Online"),
+            Triple("openai", "OpenAI / AI TTS", "Online"),
+        )
+    val filteredVoices =
+        voices.filter { v ->
+            when (selectedEngine) {
+                "chillaudio" -> v.id.startsWith("chillaudio:")
+                "google" -> v.id.startsWith("google:")
+                "openai" -> v.id.startsWith("openai:")
+                else -> v.id.startsWith("system:") || (!v.id.startsWith("chillaudio:") && !v.id.startsWith("google:") && !v.id.startsWith("openai:"))
+            }
+        }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Cài đặt TTS chi tiết") },
+        title = { Text("Cài đặt TTS") },
         text = {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("TTS & Giọng đọc (${voices.size} giọng)", style = MaterialTheme.typography.labelLarge)
-                voices.forEach { v ->
+                // ── Chọn mô hình / bộ đọc TTS kiểu vBook (Hệ thống Offline / ChillAudio Online / Google / OpenAI) ──
+                Text("TTS (Bộ đọc)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    engineOptions.forEach { (key, label, badge) ->
+                        val sel = selectedEngine == key
+                        FilterChip(
+                            selected = sel,
+                            onClick = {
+                                selectedEngine = key
+                                val firstForEngine =
+                                    voices.firstOrNull { engineOf(it.id) == key }
+                                if (firstForEngine != null) {
+                                    voice = firstForEngine.id
+                                }
+                            },
+                            label = {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(label)
+                                    Text(
+                                        badge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (badge == "Online") VBookBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Giọng đọc", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = VBookBlue.copy(alpha = 0.14f),
+                    ) {
+                        Text(
+                            "${filteredVoices.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = VBookBlue,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                filteredVoices.forEach { v ->
                     val sel = v.id == voice
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(if (sel) VBookBlue.copy(alpha = 0.12f) else Color.Transparent)
                             .clickable { voice = v.id }
                             .padding(horizontal = 10.dp, vertical = 8.dp),

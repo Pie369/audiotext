@@ -153,7 +153,7 @@ class AddBookState(
                     if (previewIndex != index) return@launch
                     val plugin =
                         pluginManager.get(p.url ?: "")
-                            ?: throw UiException(UiText.Res(Res.string.err_plugin_no_match, listOf(p.url ?: ""), UiText.Tone.ERROR))
+                            ?: dev.haipham22.leechtext.plugin.ReadabilityExtractor.createFallbackPlugin(p.url ?: chapter.url ?: "")
                     // TextLoader.load (network + Rhino) + Optimize — blocking IO
                     val (loadedText, loaderError) =
                         withContext(IoDispatcher) {
@@ -239,7 +239,7 @@ class AddBookState(
         message = UiText.Res(Res.string.addbook_finding_plugin)
         val installed =
             withContext(IoDispatcher) { VBookPluginService(log, pluginManager = pluginManager).findAndInstallByUrl(trimmed) }
-                ?: throw UiException(UiText.Res(Res.string.err_plugin_no_match, listOf(trimmed), UiText.Tone.ERROR))
+                ?: dev.haipham22.leechtext.plugin.ReadabilityExtractor.createFallbackPlugin(trimmed)
         message = null
         return installed
     }

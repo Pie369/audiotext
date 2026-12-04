@@ -98,17 +98,25 @@ val UiFontOptions: List<Pair<String, String>> =
         "noticia" to "Noticia Text (Có chân)",
     )
 
+fun isValidUiFontKey(key: String): Boolean =
+    key in setOf("system", "roboto", "hanken", "roboto_condensed", "literata", "noticia") ||
+        (key.startsWith("file:") && key.length > 5)
+
 fun uiFontLabel(key: String): String =
-    UiFontOptions.firstOrNull { it.first == key }?.second ?: "Hệ thống (iOS / Windows)"
+    when {
+        key.startsWith("file:") -> key.removePrefix("file:").substringBeforeLast('.')
+        else -> UiFontOptions.firstOrNull { it.first == key }?.second ?: "Hệ thống (iOS / Windows)"
+    }
 
 @Composable
 fun uiFontFamily(key: String): FontFamily =
-    when (key) {
-        "roboto" -> FontFamily(Font(Res.font.roboto_400, FontWeight.Normal))
-        "hanken" -> BodyFont()
-        "roboto_condensed" -> FontFamily(Font(Res.font.roboto_condensed_400, FontWeight.Normal))
-        "literata" -> FontFamily(Font(Res.font.literata_400, FontWeight.Normal))
-        "noticia" -> FontFamily(Font(Res.font.noticia_text_400, FontWeight.Normal))
+    when {
+        key.startsWith("file:") -> AppThemePref.userFontFamilyResolver?.invoke(key.removePrefix("file:")) ?: FontFamily.Default
+        key == "roboto" -> FontFamily(Font(Res.font.roboto_400, FontWeight.Normal))
+        key == "hanken" -> BodyFont()
+        key == "roboto_condensed" -> FontFamily(Font(Res.font.roboto_condensed_400, FontWeight.Normal))
+        key == "literata" -> FontFamily(Font(Res.font.literata_400, FontWeight.Normal))
+        key == "noticia" -> FontFamily(Font(Res.font.noticia_text_400, FontWeight.Normal))
         else -> FontFamily.Default
     }
 
@@ -249,6 +257,11 @@ object AppThemePref {
         private set
     var uiFontScale by androidx.compose.runtime.mutableStateOf(1.0f)
         private set
+    var keepScreenOnReadingAudio by androidx.compose.runtime.mutableStateOf(true)
+        private set
+
+    /** Hook nạp font người dùng tự thêm (.ttf/.otf) — đăng ký từ SliceApp (sharedMain). */
+    var userFontFamilyResolver: ((String) -> FontFamily?)? = null
 
     val accentColor: Color
         get() = parseHexColorOrDefault(accentColorHex)
@@ -273,11 +286,9 @@ object AppThemePref {
         amoledDark = s.amoledDark
         drivingMode = s.drivingMode
         drivingDimScreen = s.drivingDimScreen
-        uiFont =
-            s.uiFont.takeIf {
-                it in setOf("system", "roboto", "hanken", "roboto_condensed", "literata", "noticia")
-            } ?: "system"
+        uiFont = s.uiFont.takeIf { isValidUiFontKey(it) } ?: "system"
         uiFontScale = s.uiFontScale.coerceIn(0.85f, 1.35f)
+        keepScreenOnReadingAudio = s.keepScreenOnReadingAudio
     }
 
     fun set(v: String) {
@@ -321,10 +332,7 @@ object AppThemePref {
     }
 
     fun updateUiFont(font: String) {
-        val valid =
-            font.takeIf {
-                it in setOf("system", "roboto", "hanken", "roboto_condensed", "literata", "noticia")
-            } ?: "system"
+        val valid = font.takeIf { isValidUiFontKey(it) } ?: "system"
         uiFont = valid
         persist { it.copy(uiFont = valid) }
     }
@@ -333,6 +341,11 @@ object AppThemePref {
         val clamped = scale.coerceIn(0.85f, 1.35f)
         uiFontScale = clamped
         persist { it.copy(uiFontScale = clamped) }
+    }
+
+    fun updateKeepScreenOnReadingAudio(enabled: Boolean) {
+        keepScreenOnReadingAudio = enabled
+        persist { it.copy(keepScreenOnReadingAudio = enabled) }
     }
 
     private fun persist(transform: (dev.haipham22.leechtext.util.AppSettings) -> dev.haipham22.leechtext.util.AppSettings) {

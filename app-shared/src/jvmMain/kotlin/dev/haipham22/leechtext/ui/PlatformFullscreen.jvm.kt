@@ -28,3 +28,5 @@ private fun toggleMacFullscreen(window: java.awt.Window): Boolean = try {
 } catch (_: Throwable) {
     false
 }
+
+actual fun setPlatformKeepScreenOn(enabled: Boolean) = Unit

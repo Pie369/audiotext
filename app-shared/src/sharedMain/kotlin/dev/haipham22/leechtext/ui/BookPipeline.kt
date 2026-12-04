@@ -50,7 +50,7 @@ object BookPipeline {
         val plugin =
             pluginManager.get(url)
                 ?: VBookPluginService(log, pluginManager = pluginManager).findAndInstallByUrl(url)
-                ?: throw UiException(UiText.Res(Res.string.err_plugin_no_match, listOf(url), UiText.Tone.ERROR))
+                ?: dev.haipham22.leechtext.plugin.ReadabilityExtractor.createFallbackPlugin(url)
 
         val p = Properties().apply { this.url = url }
         p.fetchInfo(plugin, log)
@@ -88,7 +88,7 @@ object BookPipeline {
         val plugin =
             pluginManager.get(url)
                 ?: VBookPluginService(log, pluginManager = pluginManager).findAndInstallByUrl(url)
-                ?: throw UiException(UiText.Res(Res.string.err_plugin_no_match, listOf(url), UiText.Tone.ERROR))
+                ?: dev.haipham22.leechtext.plugin.ReadabilityExtractor.createFallbackPlugin(url)
 
         val p = Properties().apply { this.url = url }
         p.fetchInfo(plugin, log)
@@ -188,7 +188,7 @@ object BookPipeline {
         val plugin =
             pluginManager.get(url)
                 ?: VBookPluginService(log, pluginManager = pluginManager).findAndInstallByUrl(url)
-                ?: throw UiException(UiText.Res(Res.string.err_plugin_no_match, listOf(url), UiText.Tone.ERROR))
+                ?: dev.haipham22.leechtext.plugin.ReadabilityExtractor.createFallbackPlugin(url)
 
         val fresh =
             Properties().apply {

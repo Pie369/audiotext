@@ -415,12 +415,13 @@ private fun BackupRestoreCard(onRestored: () -> Unit) {
     }
 }
 
-/** Trang Đọc truyện — font-family đọc, cycle cùng nút trên reader top bar. */
+/** Trang Đọc truyện — chọn font đọc từ danh sách đầy đủ (gồm font người dùng thêm) & cấu hình AI TTS. */
 @Composable
 internal fun ReaderSection(
     settings: AppSettings,
     save: (AppSettings) -> Unit,
 ) {
+    var showFontPicker by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -434,13 +435,26 @@ internal fun ReaderSection(
             )
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            OutlinedButton(onClick = { save(settings.copy(readerFont = nextReaderFont(settings.readerFont))) }) {
-                Text(readerFontLabel(settings.readerFont))
+            OutlinedButton(onClick = { showFontPicker = true }) {
+                Text(
+                    readerFontLabel(settings.readerFont),
+                    fontFamily = dev.haipham22.leechtext.ui.reader.readerFontFamily(settings.readerFont),
+                )
             }
             TextButton(onClick = { dev.haipham22.leechtext.ui.reader.openFontsFolder() }) {
                 Text(stringResource(Res.string.reader_add_font))
             }
         }
+    }
+    if (showFontPicker) {
+        dev.haipham22.leechtext.ui.reader.ReaderFontPicker(
+            font = settings.readerFont,
+            onPick = { key ->
+                save(settings.copy(readerFont = key))
+                showFontPicker = false
+            },
+            onDismiss = { showFontPicker = false },
+        )
     }
 
     // ── Giọng đọc AI (TTS): ChillAudio (4 giọng Việt), Google TTS, OpenAI / Custom AI TTS ──
@@ -610,9 +624,13 @@ internal fun TrashSection(
     settings: AppSettings,
     save: (AppSettings) -> Unit,
 ) {
+    val globalTts = dev.haipham22.leechtext.ui.reader.LocalGlobalTts.current
     TrashSettingCard(
         trash = settings.trash,
-        onChange = { save(settings.copy(trash = it)) },
+        onChange = { updated ->
+            save(settings.copy(trash = updated))
+            globalTts?.updateTrashRules(updated)
+        },
     )
 }
 

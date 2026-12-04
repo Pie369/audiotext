@@ -71,6 +71,11 @@ fun SliceApp(
     onCrashReportChange: (Boolean) -> Unit = {},
     onTogglePortrait: (() -> Unit)? = null,
 ) {
+    // Đăng ký bộ nạp font người dùng (.ttf/.otf) cho Theme giao diện toàn app
+    dev.haipham22.leechtext.ui.theme.AppThemePref.userFontFamilyResolver = { fileName ->
+        dev.haipham22.leechtext.ui.reader.cachedUserFontFamily(fileName)
+    }
+
     // N5 i18n: ngôn ngữ từ setting.json → override locale string resources cho
     // toàn app; đổi ngôn ngữ trong Cài đặt cập nhật state này → mọi stringResource
     // recompose theo ngôn ngữ mới ngay.

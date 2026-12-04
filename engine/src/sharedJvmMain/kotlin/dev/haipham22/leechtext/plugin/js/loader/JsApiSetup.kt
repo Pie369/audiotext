@@ -59,7 +59,8 @@ object JsApiSetup {
         extraScripts: Map<String, String>?,
         log: EngineLogger,
     ) {
-        injectBaseUrl(ctx, scope, baseUrl, extraScripts)
+        val baseUrlOverride = pluginConfig?.get("BASE_URL")?.trim()?.removeSuffix("/")?.takeIf { it.isNotEmpty() }
+        injectBaseUrl(ctx, scope, baseUrlOverride ?: baseUrl, extraScripts, forceOverride = baseUrlOverride != null)
         injectPluginConfig(ctx, scope, pluginConfig)
         registerLocalConfig(ctx, scope, pluginConfig)
 
@@ -80,7 +81,7 @@ object JsApiSetup {
         ctx.wrapFactory.isJavaPrimitiveWrap = false
 
         // load() — đọc JS file từ plugin dir (có path-traversal guard, giới hạn 100KB)
-        ScriptableObject.putProperty(scope, "load", createLoadFunc(pluginSource, extraScripts, log))
+        ScriptableObject.putProperty(scope, "load", createLoadFunc(pluginSource, extraScripts, baseUrlOverride, log))
         ctx.wrapFactory.isJavaPrimitiveWrap = false
 
         // sleep(ms)
@@ -108,23 +109,22 @@ object JsApiSetup {
         scope: Scriptable,
         baseUrl: String?,
         extraScripts: Map<String, String>?,
+        forceOverride: Boolean = false,
     ) {
-        // Dùng evaluateString để guarantee JS string type — putProperty với Java String
-        // đôi khi bị wrap làm NativeJavaObject, stringify ra rác (": NOT_FOUND").
-        // Plugin có config.js (extraScripts) thì BỎ inject — config tự const BASE_URL
-        // đúng gốc (plugin.source có thể lệch path, vd /reader nhân đôi URL).
         val hasConfigScript = extraScripts?.containsKey("config.js") == true
-        if (baseUrl != null && !hasConfigScript) {
-            val escaped =
-                baseUrl
-                    .replace("\\", "\\\\")
-                    .replace("\"", "\\\"")
-                    .replace("\n", "\\n")
-                    .replace("\r", "\\r")
+        if (baseUrl != null && (forceOverride || !hasConfigScript)) {
+            val escaped = escapeJsString(baseUrl)
             ctx.evaluateString(scope, "var BASE_URL = \"$escaped\";", "baseUrl", 1, null)
         }
         ctx.wrapFactory.isJavaPrimitiveWrap = false
     }
+
+    private fun escapeJsString(s: String): String =
+        s
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
 
     /** Inject plugin config keys làm JS constants (vBook extension-api). */
     private fun injectPluginConfig(
@@ -134,6 +134,8 @@ object JsApiSetup {
     ) {
         // vd config DOMAIN default "https://x.com" → const DOMAIN = "https://x.com"
         pluginConfig?.forEach { (key, value) ->
+            // Không ghi đè BASE_URL bằng chuỗi rỗng mặc định
+            if (key == "BASE_URL" && value.isBlank()) return@forEach
             if (key.isNotEmpty() && key.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) {
                 ScriptableObject.putProperty(scope, key, value)
                 ctx.wrapFactory.isJavaPrimitiveWrap = false
@@ -292,6 +294,7 @@ object JsApiSetup {
     private fun createLoadFunc(
         pluginSource: String?,
         extraScripts: Map<String, String>?,
+        baseUrlOverride: String?,
         log: EngineLogger,
     ): BaseFunction = object : BaseFunction() {
         @Suppress("ReturnCount") // guard-chain validation trong BaseFunction override
@@ -314,14 +317,22 @@ object JsApiSetup {
             // In-memory trước — script src/**/*.js đã extract trong plugin zip
             // (load('config.js') resolve từ extraScripts, không cần disk)
             extraScripts?.get(fileName)?.let { content ->
-                return evalExtraScript(cx, scope, fileName, content, log)
+                val res = evalExtraScript(cx, scope, fileName, content, log)
+                if (fileName == "config.js" && !baseUrlOverride.isNullOrBlank()) {
+                    cx.evaluateString(scope, "var BASE_URL = \"${escapeJsString(baseUrlOverride)}\";", "baseUrlOverride", 1, null)
+                }
+                return res
             }
             if (pluginSource.isNullOrEmpty()) {
                 log.add("[load()] Plugin source directory not set")
                 return null
             }
 
-            return loadFromDisk(cx, scope, pluginSource, fileName, log)
+            val res = loadFromDisk(cx, scope, pluginSource, fileName, log)
+            if (fileName == "config.js" && !baseUrlOverride.isNullOrBlank()) {
+                cx.evaluateString(scope, "var BASE_URL = \"${escapeJsString(baseUrlOverride)}\";", "baseUrlOverride", 1, null)
+            }
+            return res
         }
 
         override fun getDefaultValue(typeHint: Class<*>?): Any = "function load() { [native code] }"

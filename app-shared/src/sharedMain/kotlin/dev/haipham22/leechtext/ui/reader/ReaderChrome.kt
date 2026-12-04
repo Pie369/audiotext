@@ -10,13 +10,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -198,6 +201,8 @@ internal data class ReaderHeaderActions(
     val onPickChapter: () -> Unit = {},
     val onBookmark: () -> Unit = {},
     val onToggleTts: () -> Unit = {},
+    val onAiTranslate: () -> Unit = {},
+    val onAiAssistant: () -> Unit = {},
     val showTts: Boolean = true,
     val mediaKind: ChapterMediaKind = ChapterMediaKind.NOVEL,
 )
@@ -375,6 +380,20 @@ private fun ReaderHeaderMenu(
             enabled = !state.busy,
         )
         if (isNovel) {
+            DropdownMenuItem(
+                text = { Text("Dịch AI chương này") },
+                onClick = {
+                    onDismiss()
+                    actions.onAiTranslate()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Trợ lý AI") },
+                onClick = {
+                    onDismiss()
+                    actions.onAiAssistant()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.cd_add_filter_rule)) },
                 onClick = {
@@ -562,38 +581,61 @@ private fun ScrollModeSection(
     }
 }
 
-/** Dialog con: chọn font chữ (radio list, preview đúng font). */
+/** Dialog con: chọn font chữ (gồm đầy đủ font gốc + font người dùng thêm, preview đúng font). */
 @Composable
-private fun ReaderFontPicker(
+internal fun ReaderFontPicker(
     font: String,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var refreshTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val allKeys = remember(refreshTick) { ReaderFontKeys + UserFonts.list().map { "file:$it" } }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         androidx.compose.material3.Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(Res.string.reader_font), style = MaterialTheme.typography.titleMedium)
-                ReaderFontKeys.forEach { key ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .selectable(key == font) { onPick(key) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        androidx.compose.material3.RadioButton(
-                            selected = font == key,
-                            onClick = null,
-                        )
-                        Text(
-                            readerFontLabel(key),
-                            fontFamily = readerFontFamily(key),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    allKeys.forEach { key ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(key == font) { onPick(key) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.RadioButton(
+                                selected = font == key,
+                                onClick = null,
+                            )
+                            Text(
+                                readerFontLabel(key),
+                                fontFamily = readerFontFamily(key),
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
                     }
                 }
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
-                    Text(stringResource(Res.string.action_close))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.TextButton(onClick = {
+                        openFontsFolder()
+                        refreshTick++
+                    }) {
+                        Text("+ Thêm font")
+                    }
+                    OutlinedButton(onClick = onDismiss) {
+                        Text(stringResource(Res.string.action_close))
+                    }
                 }
             }
         }

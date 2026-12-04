@@ -124,18 +124,36 @@ object CloudflareWebViewSolver {
             return null
         }
 
-        WKWebsiteDataStore
-            .defaultDataStore()
-            .httpCookieStore
-            .getAllCookies { cookies ->
-                val header =
-                    (cookies ?: emptyList<Any?>())
-                        .filterIsInstance<NSHTTPCookie>()
-                        .joinToString("; ") { "${it.name}=${it.value}" }
-                if (header.isNotEmpty()) {
-                    CookiesUtils.put(url, header)
-                }
+        // Đồng bộ Cookie + User-Agent thật của WKWebView sang CookiesUtils theo domain trước khi trả về cho extension
+        val syncDone = AtomicReference(false)
+        val targetHost = NSURL(string = url).host?.lowercase().orEmpty()
+        dispatch_async(dispatch_get_main_queue()) {
+            holder.value?.evaluateJavaScript("navigator.userAgent") { uaRes, _ ->
+                val ua = uaRes as? String
+                if (!ua.isNullOrBlank()) CookiesUtils.putUserAgent(url, ua)
             }
+            WKWebsiteDataStore
+                .defaultDataStore()
+                .httpCookieStore
+                .getAllCookies { cookies ->
+                    val header =
+                        (cookies ?: emptyList<Any?>())
+                            .filterIsInstance<NSHTTPCookie>()
+                            .filter { c ->
+                                val d = c.domain.removePrefix(".").lowercase()
+                                targetHost.isEmpty() || d == targetHost || targetHost.endsWith(".$d")
+                            }.joinToString("; ") { "${it.name}=${it.value}" }
+                    if (header.isNotEmpty()) {
+                        CookiesUtils.put(url, header)
+                    }
+                    syncDone.value = true
+                }
+        }
+        var syncWait = 0
+        while (!syncDone.value && syncWait < 10) {
+            usleep(50_000u)
+            syncWait++
+        }
         log.add("[PageLoader] HTML: ${html.length} bytes")
         return html
     }

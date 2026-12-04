@@ -129,8 +129,11 @@ fun BookDetailScreen(
     var showDownload by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    // Sách thêm nhanh (metadata-only) → fetch TOC nền khi mở; chương vẫn tải thủ công
-    LaunchedEffect(book.url) { state.loadToc() }
+    // Sách thêm nhanh (metadata-only) → fetch TOC nền khi mở + kéo tiến độ mới nhất từ Google Drive
+    LaunchedEffect(book.url) {
+        state.loadToc()
+        state.syncCloudProgress()
+    }
 
     // ── Trang con: danh sách chương / tập phim ──
     if (showChapterList) {

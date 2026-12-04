@@ -7,11 +7,25 @@ package dev.haipham22.leechtext.util
  */
 object CookiesUtils {
     private val COOKIES = HashMap<String, String>()
+    private val USER_AGENTS = HashMap<String, String>()
 
     // Host = phần giữa "//" và ký tự /?# đầu tiên — URL không slash cuối (vd "https://host") vẫn parse
     private val HOST_REGEX = Regex("https?://([^/?#]+)")
 
     fun getCookies(url: String): String? = monitorLock(this) { parseKey(url)?.let { COOKIES[it] } }
+
+    fun getUserAgent(url: String): String? = monitorLock(this) { parseKey(url)?.let { USER_AGENTS[it] } }
+
+    fun putUserAgent(
+        url: String,
+        userAgent: String,
+    ) {
+        val clean = userAgent.trim()
+        if (clean.isEmpty()) return
+        monitorLock(this) {
+            parseKey(url)?.let { USER_AGENTS[it] = clean }
+        }
+    }
 
     fun put(
         url: String,

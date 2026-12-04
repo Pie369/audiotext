@@ -349,7 +349,7 @@ class Http(
                 if (cleanVal.isNotEmpty()) allHeaders[k] = cleanVal
             }
             if (allHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
-                allHeaders["User-Agent"] = EngineConfig.USER_AGENT
+                allHeaders["User-Agent"] = CookiesUtils.getUserAgent(url) ?: EngineConfig.USER_AGENT
             }
             if (syncCookie) {
                 val stored = CookiesUtils.getCookies(url)

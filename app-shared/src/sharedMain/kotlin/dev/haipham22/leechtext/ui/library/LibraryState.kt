@@ -198,7 +198,48 @@ class LibraryState(
     var editingIndex by mutableStateOf<Int?>(null)
     var chapterText by mutableStateOf("")
     private var openChapterJob: kotlinx.coroutines.Job? = null
+    private var pushProgressJob: kotlinx.coroutines.Job? = null
+    private var pullProgressJob: kotlinx.coroutines.Job? = null
     private val scope = coroutineScope(scopeDispatcher)
+
+    /** Đồng bộ kéo tiến độ đọc mới nhất từ Google Drive (PC <-> iOS) rồi làm mới hiển thị nếu có thay đổi. */
+    fun syncCloudProgress() {
+        if (pullProgressJob?.isActive == true) return
+        pullProgressJob =
+            scope.launch {
+                val updated =
+                    withContext(IoDispatcher) {
+                        dev.haipham22.leechtext.action.GoogleDriveSyncService.pullAndApplyReadingProgress(log)
+                    }
+                if (updated > 0) {
+                    refresh()
+                }
+            }
+    }
+
+    /** Đẩy tiến độ đọc chương hiện tại lên Google Drive theo thời gian thực (debounce 1.5s). */
+    private fun schedulePushCloudProgress(
+        book: Properties,
+        index: Int,
+    ) {
+        val url = book.url ?: return
+        val name = book.name.orEmpty()
+        val chapName = book.chapList?.getOrNull(index)?.chapName.orEmpty()
+        pushProgressJob?.cancel()
+        pushProgressJob =
+            scope.launch {
+                kotlinx.coroutines.delay(1500L)
+                withContext(IoDispatcher) {
+                    dev.haipham22.leechtext.action.GoogleDriveSyncService.pushReadingProgress(
+                        bookUrl = url,
+                        bookName = name,
+                        chapterIndex = index,
+                        chapterName = chapName,
+                        log = log,
+                    )
+                }
+            }
+    }
 
     // ── Navigation (Decompose ChildStack): Grid → Detail → Reader ──
     private val navigation = StackNavigation<LibraryConfig>()
@@ -545,6 +586,7 @@ class LibraryState(
             navigation.push(LibraryConfig.Reader)
         }
         openChapterJob?.cancel()
+        schedulePushCloudProgress(book, index)
         openChapterJob = scope.launch {
             val cached =
                 withContext(IoDispatcher) {
@@ -559,7 +601,10 @@ class LibraryState(
                 try {
                     val (fetched, fetchErr) =
                         withContext(IoDispatcher) {
-                            val plugin = pluginManager.get(book.url ?: "") ?: return@withContext ("" to null)
+                            val bookUrl = book.url ?: chapter.url ?: ""
+                            val plugin =
+                                pluginManager.get(bookUrl)
+                                    ?: dev.haipham22.leechtext.plugin.ReadabilityExtractor.createFallbackPlugin(bookUrl)
                             val loader = dev.haipham22.leechtext.plugin.js.loader.TextLoader.with(plugin, log)
                             val raw = loader.load(chapter.url).orEmpty()
                             if (raw.isNotBlank()) {
@@ -600,7 +645,10 @@ class LibraryState(
                     runCatching {
                         val nextPath = fileIn(book.savePath, "raw/${nextChapter.id}.txt")
                         if (!fs.exists(nextPath)) {
-                            val plugin = pluginManager.get(book.url ?: "") ?: return@runCatching
+                            val bookUrl = book.url ?: nextChapter.url ?: ""
+                            val plugin =
+                                pluginManager.get(bookUrl)
+                                    ?: dev.haipham22.leechtext.plugin.ReadabilityExtractor.createFallbackPlugin(bookUrl)
                             val raw =
                                 dev.haipham22.leechtext.plugin.js.loader.TextLoader
                                     .with(plugin, log)

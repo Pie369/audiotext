@@ -21,3 +21,14 @@ actual fun togglePlatformFullscreen() {
         insetsController.hide(immersive)
     }
 }
+
+actual fun setPlatformKeepScreenOn(enabled: Boolean) {
+    val activity = AppContext.instance as? Activity ?: return
+    activity.runOnUiThread {
+        if (enabled) {
+            activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+}

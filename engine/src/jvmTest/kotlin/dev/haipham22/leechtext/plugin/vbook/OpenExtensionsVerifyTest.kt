@@ -125,7 +125,7 @@ class OpenExtensionsVerifyTest {
             )
         val entity = converter.convert(chill)
         assertEquals("^$", entity.regex)
-        assertEquals("tool", entity.group)
+        assertEquals("tts", entity.group)
         assertTrue(persistence.validate(entity), "TTS plugin without regexp must pass validation")
     }
 }

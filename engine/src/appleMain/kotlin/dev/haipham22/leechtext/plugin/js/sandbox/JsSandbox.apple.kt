@@ -41,6 +41,14 @@ actual class JsSandbox internal actual constructor(
 
     private val storage = LocalStorage(log, pluginSource ?: "default")
     private val quickJs: QuickJs = QuickJs.create(Dispatchers.Default)
+    private val domNodes = HashMap<Int, com.fleeksoft.ksoup.nodes.Element>()
+    private var nextDomId = 1
+
+    private fun registerNode(el: com.fleeksoft.ksoup.nodes.Element): Int {
+        val id = nextDomId++
+        domNodes[id] = el
+        return id
+    }
 
     init {
         quickJs.memoryLimit = MEMORY_LIMIT_BYTES
@@ -82,6 +90,7 @@ actual class JsSandbox internal actual constructor(
     }
 
     actual fun close() {
+        domNodes.clear()
         quickJs.close()
         log.add("[VBoxSandbox] Closed ${loaderType.type} sandbox")
     }
@@ -97,8 +106,10 @@ actual class JsSandbox internal actual constructor(
     private fun jsValueBridgeStringify(arg: Any?): String = dev.haipham22.leechtext.plugin.js.api.JsValueBridge.stringify(arg)
 
     private suspend fun QuickJs.installVBookApi() {
-        function("__htmlSelect") { args -> htmlSelect(args) }
-        function("__htmlDoc") { args -> htmlDoc(args) }
+        function("__domParse") { args -> domParse(args) }
+        function("__domSelect") { args -> domSelect(args) }
+        function("__domOp") { args -> domOp(args) }
+        function("__htmlClean") { args -> htmlCleanNative(args) }
         function("__httpExecute") { args -> httpExecuteNative(args) }
         function("__consoleLog") { args ->
             log.add(args.getOrNull(0)?.toString() ?: "null")
@@ -134,45 +145,94 @@ actual class JsSandbox internal actual constructor(
 
     // ---------------- native impls ----------------
 
-    /** html.select(selector) — trả list element serialized (P5.1). */
-    private fun htmlSelect(args: Array<Any?>): List<JsObject> = try {
-        val html = args.getOrNull(0) as? String
+    /** Parse HTML thành Ksoup Document sống trong bảng handle — cho phép .select().remove() mutate DOM thật! */
+    private fun domParse(args: Array<Any?>): Double = try {
+        val html = args.getOrNull(0) as? String ?: ""
+        val baseUri = args.getOrNull(1) as? String ?: ""
+        val doc = Ksoup.parse(html, baseUri)
+        registerNode(doc).toDouble()
+    } catch (_: Exception) {
+        registerNode(Ksoup.parse("", "")).toDouble()
+    }
+
+    /** CSS select trên Ksoup Element thật theo handle ID. */
+    private fun domSelect(args: Array<Any?>): List<Double> = try {
+        val id = (args.getOrNull(0) as? Double)?.toInt() ?: return emptyList()
         val selector = args.getOrNull(1) as? String
-        if (html.isNullOrEmpty() || selector.isNullOrEmpty()) {
+        val node = domNodes[id]
+        if (node == null || selector.isNullOrEmpty()) {
             emptyList()
         } else {
-            Ksoup.parse(html, "").select(selector).map { el ->
-                mapOf(
-                    "text" to el.text(),
-                    "html" to el.html(),
-                    "outerHtml" to el.outerHtml(),
-                    "tagName" to el.tagName(),
-                    "id" to el.id(),
-                    "className" to el.className(),
-                    "attrs" to el.attributes().associate { it.key to it.value }.toJsObject(),
-                ).toJsObject()
-            }
+            node.select(selector).map { registerNode(it).toDouble() }
         }
-    } catch (e: Exception) {
-        // Selector lỗi → rỗng, như JSElements.select catch-all
+    } catch (_: Exception) {
         emptyList()
     }
 
-    /** doc text/html/title cho Html.parse().text() v.v. */
-    private fun htmlDoc(args: Array<Any?>): JsObject? = try {
-        val html = args.getOrNull(0) as? String
-        if (html.isNullOrEmpty()) {
-            mapOf("text" to "", "html" to "", "title" to "").toJsObject()
-        } else {
-            val doc = Ksoup.parse(html, "")
-            mapOf(
-                "text" to doc.text(),
-                "html" to doc.html(),
-                "title" to doc.title(),
-            ).toJsObject()
+    /** Thao tác đọc/ghi/xóa trên Ksoup Element thật (text, html, outerHtml, attr, remove, parent, children...). */
+    private fun domOp(args: Array<Any?>): Any? = try {
+        val id = (args.getOrNull(0) as? Double)?.toInt() ?: return ""
+        val op = args.getOrNull(1) as? String ?: return ""
+        val arg1 = args.getOrNull(2) as? String
+        val arg2 = args.getOrNull(3) as? String
+        val el =
+            domNodes[id]
+                ?: return when (op) {
+                    "hasClass" -> false
+                    "parent" -> -1.0
+                    "children" -> emptyList<Double>()
+                    else -> ""
+                }
+        when (op) {
+            "text" -> el.text()
+            "ownText" -> el.ownText()
+            "html" -> el.html()
+            "outerHtml" -> el.outerHtml()
+            "title" -> (el as? com.fleeksoft.ksoup.nodes.Document)?.title() ?: ""
+            "tagName" -> el.tagName()
+            "id" -> el.id()
+            "className" -> el.className()
+            "hasClass" -> el.hasClass(arg1 ?: "")
+            "attrGet" -> el.attr(arg1 ?: "")
+            "attrSet" -> {
+                if (!arg1.isNullOrEmpty()) el.attr(arg1, arg2 ?: "")
+                ""
+            }
+            "remove" -> {
+                if (el.parent() != null) el.remove()
+                ""
+            }
+            "addClass" -> {
+                if (!arg1.isNullOrEmpty()) el.addClass(arg1)
+                ""
+            }
+            "removeClass" -> {
+                if (!arg1.isNullOrEmpty()) el.removeClass(arg1)
+                ""
+            }
+            "parent" -> el.parent()?.let { registerNode(it).toDouble() } ?: -1.0
+            "children" -> el.children().map { registerNode(it).toDouble() }
+            else -> ""
         }
-    } catch (e: Exception) {
-        mapOf("text" to "", "html" to "", "title" to "").toJsObject()
+    } catch (_: Exception) {
+        ""
+    }
+
+    /** Html.clean(html, tagsJson) — loại bỏ selector/tag truyền vào (vBook compat). */
+    private fun htmlCleanNative(args: Array<Any?>): String = try {
+        val html = args.getOrNull(0) as? String ?: ""
+        val tagsJson = args.getOrNull(1) as? String
+        if (html.isEmpty() || tagsJson.isNullOrBlank()) {
+            html
+        } else {
+            val arr = runCatching { LeechJson.parseToJsonElement(tagsJson) as? kotlinx.serialization.json.JsonArray }.getOrNull()
+            val tags: Array<Any?> =
+                arr?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }?.toTypedArray()
+                    ?: emptyArray()
+            dev.haipham22.leechtext.plugin.js.api.Html.clean(html, tags) ?: html
+        }
+    } catch (_: Exception) {
+        args.getOrNull(0) as? String ?: ""
     }
 
     /** Thực thi HTTP qua common Http (UA + cookie sync + retry 429/503). */
@@ -267,28 +327,30 @@ actual class JsSandbox internal actual constructor(
     private fun vBookPrelude(): String =
         """
         (function () {
-          function mkEl(m) {
+          function mkEl(id) {
             return {
-              text: function () { return m.text; },
-              ownText: function () { return m.text; },
-              html: function () { return m.html; },
-              outerHtml: function () { return m.outerHtml; },
-              tagName: function () { return m.tagName; },
-              hasClass: function (c) { return m.className.split(/\s+/).indexOf(c) >= 0; },
+              _id: id,
+              text: function () { return __domOp(id, 'text'); },
+              ownText: function () { return __domOp(id, 'ownText'); },
+              html: function () { return __domOp(id, 'html'); },
+              outerHtml: function () { return __domOp(id, 'outerHtml'); },
+              title: function () { return __domOp(id, 'title'); },
+              tagName: function () { return __domOp(id, 'tagName'); },
+              hasClass: function (c) { return !!__domOp(id, 'hasClass', c == null ? '' : String(c)); },
               attr: function (k, v) {
-                if (v !== undefined) { m.attrs[k] = String(v); return this; }
-                return (m.attrs && m.attrs[k] !== undefined) ? m.attrs[k] : '';
+                if (v !== undefined) { __domOp(id, 'attrSet', String(k), String(v)); return this; }
+                return __domOp(id, 'attrGet', k == null ? '' : String(k));
               },
-              select: function (sel) { return mkEls(__htmlSelect(m.outerHtml, sel == null ? '' : String(sel))); },
+              select: function (sel) { return mkEls(__domSelect(id, sel == null ? '' : String(sel))); },
               first: function () { return this; },
               last: function () { return this; },
-              id: function () { return m.id; },
-              className: function () { return m.className; },
-              parent: function () { return null; },
-              children: function () { return mkEls(__htmlSelect(m.html, '*')); },
-              remove: function () { return this; },
-              addClass: function () { return this; },
-              removeClass: function () { return this; }
+              id: function () { return __domOp(id, 'id'); },
+              className: function () { return __domOp(id, 'className'); },
+              parent: function () { var pid = __domOp(id, 'parent'); return (pid && pid > 0) ? mkEl(pid) : null; },
+              children: function () { return mkEls(__domOp(id, 'children') || []); },
+              remove: function () { __domOp(id, 'remove'); return this; },
+              addClass: function (c) { __domOp(id, 'addClass', c == null ? '' : String(c)); return this; },
+              removeClass: function (c) { __domOp(id, 'removeClass', c == null ? '' : String(c)); return this; }
             };
           }
           function mkList(arr) {
@@ -305,8 +367,8 @@ actual class JsSandbox internal actual constructor(
               last: function () { return arr.length > 0 ? arr[arr.length - 1] : null; }
             };
           }
-          function mkEls(list) {
-            var els = list.map(mkEl);
+          function mkEls(ids) {
+            var els = (ids || []).map(function (item) { return (typeof item === 'number') ? mkEl(item) : item; });
             return {
               length: els.length,
               size: function () { return els.length; },
@@ -318,17 +380,26 @@ actual class JsSandbox internal actual constructor(
               text: function () { return els.map(function (e) { return e.text(); }).join(' '); },
               html: function () { return els.map(function (e) { return e.html(); }).join(' '); },
               outerHtml: function () { return els.map(function (e) { return e.outerHtml(); }).join(' '); },
-              attr: function (k) { return els.length > 0 ? els[0].attr(k) : ''; },
+              attr: function (k, v) {
+                if (v !== undefined) { els.forEach(function (e) { e.attr(k, v); }); return this; }
+                return els.length > 0 ? els[0].attr(k) : '';
+              },
               forEach: function (cb) { if (cb) els.forEach(function (e, i) { cb(e, i); }); },
               each: function (cb) { if (cb) els.forEach(function (e, i) { cb(i, e); }); },
               map: function (cb) { return mkList(cb ? els.map(function (e, i) { return cb(e, i); }) : []); },
               filter: function (cb) { return mkEls(cb ? els.filter(function (e, i) { return cb(e, i); }) : []); },
               select: function (sel) {
                 if (!sel || els.length === 0) return mkEls([]);
-                var combined = els.map(function (e) { return e.outerHtml(); }).join('\n');
-                return mkEls(__htmlSelect(combined, String(sel)));
+                var out = [];
+                els.forEach(function (e) {
+                  var sub = __domSelect(e._id, String(sel)) || [];
+                  for (var i = 0; i < sub.length; i++) out.push(sub[i]);
+                });
+                return mkEls(out);
               },
-              addClass: function () { return this; }, removeClass: function () { return this; }, remove: function () { return this; }
+              addClass: function (c) { els.forEach(function (e) { e.addClass(c); }); return this; },
+              removeClass: function (c) { els.forEach(function (e) { e.removeClass(c); }); return this; },
+              remove: function () { els.forEach(function (e) { e.remove(); }); return this; }
             };
           }
           function mkHttp() {
@@ -392,7 +463,7 @@ actual class JsSandbox internal actual constructor(
               bytes: function () { return h._exec().body || ''; },
               base64: function () { return h._exec().base64 || ''; },
               json: function () { return Json.parse(h.string()); },
-              html: function () { return Html.parse(h.string()); },
+              html: function () { return Html.parse(h.string(), h.url || ''); },
               document: function () { return h.html(); },
               statusCode: function () { return h._exec().code; },
               get ok() { var c = h._exec().code; return c >= 200 && c <= 399; },
@@ -409,16 +480,21 @@ actual class JsSandbox internal actual constructor(
           ${baseUrlPrelude()}
           ${configPrelude()}
           globalThis.Html = {
-            parse: function (html) {
+            parse: function (html, baseUri) {
               var raw = html == null ? '' : String(html);
-              var d = __htmlDoc(raw);
-              return {
-                select: function (sel) { return mkEls(__htmlSelect(raw, sel == null ? '' : String(sel))); },
-                text: function () { return d.text; },
-                html: function () { return d.html; },
-                title: function () { return d.title; }
-              };
-            }
+              var id = __domParse(raw, baseUri == null ? '' : String(baseUri));
+              return mkEl(id);
+            },
+            select: function (html, sel) {
+              return Html.parse(html).select(sel);
+            },
+            clean: function (html, tags) {
+              var raw = html == null ? '' : String(html);
+              var list = Array.isArray(tags) ? tags : (tags ? [String(tags)] : []);
+              return __htmlClean(raw, JSON.stringify(list));
+            },
+            urlEncode: function (s) { return encodeURIComponent(s == null ? '' : String(s)); },
+            urlDecode: function (s) { try { return decodeURIComponent(s == null ? '' : String(s)); } catch (e) { return String(s || ''); } }
           };
           globalThis.Json = {
             parse: function (s) {
@@ -509,18 +585,31 @@ actual class JsSandbox internal actual constructor(
             getItem: function (k) { return (k && pluginCfg[k] !== undefined) ? pluginCfg[k] : null; },
             setItem: function () {}
           };
+          var baseUrlOverride = "${baseUrlOverrideValue().jsEscaped()}";
           globalThis.load = function (name) {
-            var src = __loadJsFile(name == null ? '' : String(name));
+            var clean = name == null ? '' : String(name);
+            var src = __loadJsFile(clean);
             if (src === null || src === undefined) return null;
             // Eval trực tiếp trong global scope (load() của Rhino eval + trả giá trị cuối)
-            return (0, eval)(src);
+            var out = (0, eval)(src);
+            if (baseUrlOverride && (clean === 'config.js' || clean === './config.js' || clean === 'src/config.js')) {
+              globalThis.BASE_URL = baseUrlOverride;
+            }
+            return out;
           };
           globalThis.sleep = function (ms) { __sleepMs(Number(ms) || 0); };
         })();
         """.trimIndent()
 
-    /** BASE_URL inject — plugin có config.js thì bỏ (config tự const BASE_URL). */
+    private fun baseUrlOverrideValue(): String =
+        pluginConfig?.get("BASE_URL")?.trim()?.removeSuffix("/").orEmpty()
+
+    /** BASE_URL inject — plugin có config.js thì bỏ trừ khi user cấu hình override BASE_URL. */
     private fun baseUrlPrelude(): String {
+        val override = baseUrlOverrideValue()
+        if (override.isNotEmpty()) {
+            return """globalThis.BASE_URL = "${override.jsEscaped()}";"""
+        }
         val hasConfigScript = extraScripts?.containsKey("config.js") == true
         if (baseUrl == null || hasConfigScript) return ""
         return """globalThis.BASE_URL = "${baseUrl.jsEscaped()}";"""
@@ -531,6 +620,7 @@ actual class JsSandbox internal actual constructor(
         val cfg = pluginConfig ?: return ""
         val sb = StringBuilder()
         for ((k, v) in cfg) {
+            if (k == "BASE_URL" && v.isBlank()) continue
             if (k.isNotEmpty() && k.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) {
                 sb.append("globalThis.").append(k).append(" = \"").append(v.jsEscaped()).append("\";\n")
             }

@@ -222,28 +222,38 @@ fun TrashSettingCard(
             }
 
             if (showEditor) {
+                var draftSrc by remember(showEditor) { mutableStateOf(rule.src.orEmpty()) }
+                var draftTo by remember(showEditor) { mutableStateOf(rule.to.orEmpty()) }
+                var regexErr by remember(showEditor) { mutableStateOf<String?>(null) }
                 Dialog(onDismissRequest = { showEditor = false }) {
                     Card(Modifier.fillMaxWidth()) {
                         Column(
-                            Modifier.padding(12.dp),
+                            Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(stringResource(Res.string.trash_rule_title, i + 1), style = MaterialTheme.typography.titleSmall)
                             OutlinedTextField(
-                                value = rule.src.orEmpty(),
-                                onValueChange = { src ->
-                                    onChange(trash.toMutableList().also { it[i] = rule.copy(src = src) })
+                                value = draftSrc,
+                                onValueChange = {
+                                    draftSrc = it
+                                    regexErr = null
                                 },
-                                label = { Text("src (regex)", fontFamily = MonoFont()) },
+                                label = { Text("src (regex, hỗ trợ /pattern/)", fontFamily = MonoFont()) },
                                 textStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont()),
+                                isError = regexErr != null,
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            regexErr?.let { err ->
+                                Text(
+                                    "Lỗi Regex: $err",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                             OutlinedTextField(
-                                value = rule.to.orEmpty(),
-                                onValueChange = { to ->
-                                    onChange(trash.toMutableList().also { it[i] = rule.copy(to = to) })
-                                },
+                                value = draftTo,
+                                onValueChange = { draftTo = it },
                                 label = { Text(stringResource(Res.string.trash_to_label), fontFamily = MonoFont()) },
                                 textStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont()),
                                 singleLine = true,
@@ -252,12 +262,31 @@ fun TrashSettingCard(
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 TextButton(onClick = {
                                     onChange(trash.toMutableList().also { it.removeAt(i) })
                                     showEditor = false
                                 }) { Text(stringResource(Res.string.action_delete), color = MaterialTheme.colorScheme.error) }
-                                OutlinedButton(onClick = { showEditor = false }) { Text(stringResource(Res.string.action_close)) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (regexErr != null) {
+                                        TextButton(onClick = {
+                                            val escaped = Regex.escape(draftSrc.trim())
+                                            onChange(trash.toMutableList().also { it[i] = rule.copy(src = escaped, to = draftTo) })
+                                            showEditor = false
+                                        }) { Text("Lưu chữ thường") }
+                                    }
+                                    OutlinedButton(onClick = {
+                                        val normalized = dev.haipham22.leechtext.ui.reader.normalizeTrashRegexPattern(draftSrc)
+                                        val err = dev.haipham22.leechtext.ui.reader.validateTrashRegexPattern(normalized)
+                                        if (err != null) {
+                                            regexErr = err
+                                        } else {
+                                            onChange(trash.toMutableList().also { it[i] = rule.copy(src = normalized, to = draftTo) })
+                                            showEditor = false
+                                        }
+                                    }) { Text("Lưu") }
+                                }
                             }
                         }
                     }

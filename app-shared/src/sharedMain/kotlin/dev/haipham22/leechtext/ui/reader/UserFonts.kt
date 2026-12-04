@@ -10,6 +10,7 @@ import okio.Path
  */
 object UserFonts {
     val dir: Path get() = EnginePaths.dataDir / "fonts"
+    private val cache = HashMap<String, FontFamily>()
 
     /** Danh sách file .ttf/.otf — tạo thư mục nếu chưa có. */
     fun list(): List<String> {
@@ -19,7 +20,16 @@ object UserFonts {
             .map { it.name }
             .sorted()
     }
+
+    /** Load và cache FontFamily cho file font người dùng (tránh đọc đĩa lặp lại khi recompose UI). */
+    fun fontFamily(fileName: String): FontFamily? {
+        cache[fileName]?.let { return it }
+        return userFontFamily(fileName)?.also { cache[fileName] = it }
+    }
 }
+
+/** Tiện ích dùng chung cho Theme.kt & ChapterReader.kt. */
+fun cachedUserFontFamily(fileName: String): FontFamily? = UserFonts.fontFamily(fileName)
 
 /** Mở thư mục font bằng file manager OS. */
 expect fun openFontsFolder()

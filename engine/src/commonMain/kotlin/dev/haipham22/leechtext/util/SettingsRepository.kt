@@ -66,6 +66,7 @@ data class AppSettings(
     val drivingDimScreen: Boolean = true,
     val uiFont: String = "system",
     val uiFontScale: Float = 1.0f,
+    val keepScreenOnReadingAudio: Boolean = true,
     val googleClientId: String = "",
     val googleClientSecret: String = "",
     val googleAccessToken: String = "",
@@ -187,6 +188,7 @@ object SettingsRepository {
                         drivingDimScreen = settings.drivingDimScreen
                         uiFont = settings.uiFont
                         uiFontScale = settings.uiFontScale
+                        keepScreenOnReadingAudio = settings.keepScreenOnReadingAudio
                         googleClientId = settings.googleClientId
                         googleClientSecret = settings.googleClientSecret
                         googleAccessToken = settings.googleAccessToken
@@ -308,9 +310,11 @@ object SettingsRepository {
                     drivingDimScreen = other.drivingDimScreen,
                     uiFont =
                         other.uiFont.takeIf {
-                            it in setOf("system", "roboto", "hanken", "roboto_condensed", "literata", "noticia")
+                            it in setOf("system", "roboto", "hanken", "roboto_condensed", "literata", "noticia") ||
+                                it.startsWith("file:")
                         } ?: "system",
                     uiFontScale = other.uiFontScale.coerceIn(0.85f, 1.35f),
+                    keepScreenOnReadingAudio = other.keepScreenOnReadingAudio,
                     googleClientId = other.googleClientId,
                     googleClientSecret = other.googleClientSecret,
                     googleAccessToken = other.googleAccessToken,
